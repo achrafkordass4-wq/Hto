@@ -576,6 +576,19 @@ fun LinkCard(
                     }
                 }
             }
+            val savedSceneLookup = LocalSavedSceneLookup.current
+            val isLinkSaved = remember(savedSceneLookup, link.id, link.stashDbId, isBookmarked) {
+                isBookmarked ||
+                    savedSceneLookup.isSceneIdSaved(link.stashDbId) ||
+                    savedSceneLookup.isSceneIdSaved(link.id)
+            }
+            if (inlinePlayback == null && !isResolvingThisCard && !isOverlayVisible && isLinkSaved) {
+                val badgeAlpha = if (activeCandidateUrl.isEmpty() || isImageError) 1f else coverReveal.alpha
+                SavedSceneBookmarkBadge(
+                    sceneId = link.id,
+                    alphaMultiplier = badgeAlpha
+                )
+            }
             }
 
             // Action Menu Scrim & Buttons Layer (when not playing inline video)

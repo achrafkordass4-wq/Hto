@@ -102,6 +102,7 @@ fun ActorDetailsDialog(
     }
     var editedName by remember(actor.id) { mutableStateOf(actor.name) }
     var editedImageUrl by remember(actor.id, cleanPresetImageUrl) { mutableStateOf(initialActiveImageUrl) }
+    var preAdjustImageUrl by remember(actor.id, cleanPresetImageUrl) { mutableStateOf(initialActiveImageUrl) }
     var selectedImageUrl by remember(actor.id, cleanPresetImageUrl) { mutableStateOf(initialActiveImageUrl) }
     var isJavActor by remember(actor.id, actor.isJavStash) { mutableStateOf(actor.isJavStash) }
     var pendingPastedImageUrl by remember(actor.id) { mutableStateOf<String?>(null) }
@@ -257,7 +258,11 @@ fun ActorDetailsDialog(
                                         .background(accent.copy(alpha = 0.14f))
                                         .clickable(
                                             role = Role.Button,
-                                            onClick = { isAdjustMode = true }
+                                            onClick = {
+                                                preAdjustImageUrl = editedImageUrl.ifBlank { actor.imageUrl.trim() }
+                                                selectedImageUrl = preAdjustImageUrl
+                                                isAdjustMode = true
+                                            }
                                         )
                                         .testTag("adjust_actor_photo_button")
                                 ) {
@@ -518,7 +523,9 @@ fun ActorDetailsDialog(
                                             posX = com.example.data.util.ActorPhotoFraming.DEFAULT_POS_X
                                             posY = com.example.data.util.ActorPhotoFraming.DEFAULT_POS_Y
                                             zoom = com.example.data.util.ActorPhotoFraming.DEFAULT_ZOOM
-                                            selectedImageUrl = editedImageUrl.ifBlank { actor.imageUrl }
+                                            val resetUrl = preAdjustImageUrl.ifBlank { actor.imageUrl }
+                                            selectedImageUrl = resetUrl
+                                            editedImageUrl = resetUrl
                                         }
                                     )
                                     .testTag("adjust_photo_reset_button")

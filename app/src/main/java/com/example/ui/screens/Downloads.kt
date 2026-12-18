@@ -107,6 +107,8 @@ import com.example.network.XhamsterCatalogScraper
 import com.example.ui.MainViewModel
 import com.example.ui.ScreenState
 import com.example.ui.components.GroupedCard
+import com.example.ui.components.LocalSavedSceneLookup
+import com.example.ui.components.SavedSceneBookmarkBadge
 import com.example.ui.components.SettingsBottomSheetOptionRow
 import com.example.ui.components.SettingsCircleIconButton
 import com.example.ui.components.SettingsColors
@@ -1707,6 +1709,23 @@ private fun DownloadSceneRowCard(
                     config = logoConfig,
                     alphaMultiplier = logoAlpha,
                     modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            val savedSceneLookup = LocalSavedSceneLookup.current
+            val isSceneSaved = remember(savedSceneLookup, item.sceneId, parsedScene) {
+                if (parsedScene != null) {
+                    savedSceneLookup.isSaved(parsedScene)
+                } else {
+                    savedSceneLookup.isSceneIdSaved(item.sceneId)
+                }
+            }
+            if (isSceneSaved) {
+                val badgeAlpha = if (effectiveUrl.isEmpty() || isCoverError) 1f else coverImageAlpha
+                SavedSceneBookmarkBadge(
+                    sceneId = item.sceneId,
+                    alphaMultiplier = badgeAlpha,
+                    compact = true
                 )
             }
         }

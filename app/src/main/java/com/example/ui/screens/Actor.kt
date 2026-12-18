@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
@@ -1486,18 +1487,20 @@ internal fun ActorProfileHeader(
             }
 
             val density = LocalDensity.current
-            val hasPerformerLinks = performerLinks.isNotEmpty()
-            var stableLinks by remember(displayName) { mutableStateOf(performerLinks) }
+            val filteredLinks = remember(performerLinks) {
+                StashDbApiService.filterSupportedSocialLinks(performerLinks)
+            }
+            val hasPerformerLinks = filteredLinks.isNotEmpty()
+            var stableLinks by remember(displayName) { mutableStateOf(filteredLinks) }
             if (hasPerformerLinks) {
-                stableLinks = performerLinks
+                stableLinks = filteredLinks
             }
             val fixedInfoHeight = (76f * density.fontScale.coerceIn(1f, 2.0f)).dp
 
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(fixedInfoHeight)
-                    .clipToBounds(),
+                    .height(fixedInfoHeight),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Column(
@@ -1505,6 +1508,7 @@ internal fun ActorProfileHeader(
                 ) {
                     Box(
                         modifier = Modifier
+                            .zIndex(1f)
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .combinedClickable(
@@ -1557,7 +1561,7 @@ internal fun ActorProfileHeader(
                             edgeColor = palette.bg,
                             onLinkClick = onLinkClick,
                             scrollResetKey = displayName,
-                            modifier = Modifier.padding(top = 4.dp)
+                            modifier = Modifier.padding(top = 6.dp)
                         )
                     }
                 }

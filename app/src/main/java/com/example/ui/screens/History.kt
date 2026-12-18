@@ -39,12 +39,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +69,8 @@ import com.example.util.SexMexCoverCache
 import java.io.File
 import com.example.ui.components.AppMotion
 import com.example.ui.components.GroupedCard
+import com.example.ui.components.LocalSavedSceneLookup
+import com.example.ui.components.SavedSceneBookmarkBadge
 import com.example.ui.components.SettingsBottomSheetOptionRow
 import com.example.ui.components.SettingsCircleIconButton
 import com.example.ui.components.SettingsColors
@@ -915,27 +920,35 @@ private fun HistorySceneListRow(
     }
     val effectiveLogoUrl = immediateLogoUrl ?: fetchedStudioLogoUrl
 
-    val metadataText = remember(rawStudioName, scene.durationSeconds, scene.date) {
+    val durationBadgeText = remember(
+        scene.id,
+        scene.durationSeconds,
+        scene.date,
+        scene.studioId,
+        scene.studioName,
+        scene.studioUrl,
+        scene.sceneUrls,
+        scene.isJavStash,
+        landscapeLogoState.showSceneDurationBadge,
+        landscapeLogoState.manualUnlinkedSceneIds
+    ) {
+        SceneDurationOverlayPolicy.resolveBadgeText(
+            scene = scene,
+            enabled = landscapeLogoState.showSceneDurationBadge,
+            manualUnlinkedSceneIds = landscapeLogoState.manualUnlinkedSceneIds
+        )
+    }
+
+    val metadataText = remember(rawStudioName, scene.date, durationBadgeText) {
         val parts = mutableListOf<String>()
         if (rawStudioName.isNotEmpty()) {
             parts.add(rawStudioName)
         }
-        val durationSec = scene.durationSeconds ?: 0
-        if (durationSec > 0) {
-            val h = durationSec / 3600
-            val m = (durationSec % 3600) / 60
-            val s = durationSec % 60
-            val formattedDuration = if (h > 0) {
-                String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s)
-            } else {
-                String.format(java.util.Locale.US, "%d:%02d", m, s)
-            }
-            parts.add(formattedDuration)
-        } else {
-            val cleanDate = scene.date?.trim().orEmpty()
-            if (cleanDate.isNotEmpty()) {
-                parts.add(cleanDate)
-            }
+        val cleanDate = scene.date?.trim().orEmpty()
+        val shouldHidePureDurationDate = durationBadgeText != null &&
+            SceneDurationOverlayPolicy.isPureDurationString(cleanDate)
+        if (cleanDate.isNotEmpty() && !shouldHidePureDurationDate) {
+            parts.add(cleanDate)
         }
         parts.joinToString(" • ")
     }
@@ -1139,26 +1152,6 @@ private fun HistorySceneListRow(
             }
 
             val isLogoFeatureActiveForHistory = landscapeLogoState.isEnabledForScene(isJav) && logoConfig.enabled && rawStudioName.isNotBlank()
-            var isHistoryLogoVisible by remember(scene.id, studioKey) { mutableStateOf(false) }
-            var historyLogoAspectRatio by remember(scene.id, studioKey) { mutableStateOf(2.5f) }
-            val durationBadgeText = remember(
-                scene.id,
-                scene.durationSeconds,
-                scene.date,
-                scene.studioId,
-                scene.studioName,
-                scene.studioUrl,
-                scene.sceneUrls,
-                scene.isJavStash,
-                landscapeLogoState.showSceneDurationBadge,
-                landscapeLogoState.manualUnlinkedSceneIds
-            ) {
-                SceneDurationOverlayPolicy.resolveBadgeText(
-                    scene = scene,
-                    enabled = landscapeLogoState.showSceneDurationBadge,
-                    manualUnlinkedSceneIds = landscapeLogoState.manualUnlinkedSceneIds
-                )
-            }
 
             // Studio Logo on Landscape Card (reuses exact per-studio config)
             if (isLogoFeatureActiveForHistory) {
@@ -1200,24 +1193,20 @@ private fun HistorySceneListRow(
                     studioName = rawStudioName,
                     config = logoConfig,
                     alphaMultiplier = logoAlpha,
-                    modifier = Modifier.fillMaxSize(),
-                    onLogoPlacementChanged = { visible, ratio ->
-                        isHistoryLogoVisible = visible
-                        historyLogoAspectRatio = ratio
-                    }
+                    modifier = Modifier.fillMaxSize()
                 )
             }
 
-            if (durationBadgeText != null) {
-                SceneCoverDurationOverlayBadge(
-                    durationText = durationBadgeText,
-                    visibleLogoConfig = if (isLogoFeatureActiveForHistory && isHistoryLogoVisible) logoConfig else null,
-                    visibleLogoAspectRatio = historyLogoAspectRatio,
-                    alphaMultiplier = if (effectiveCoverData == null || isCoverError) 1f else coverImageAlpha,
-                    compact = true,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("history_card_duration_badge_${scene.id}")
+            val savedSceneLookup = LocalSavedSceneLookup.current
+            val isSceneSaved = remember(savedSceneLookup, scene.id, scene.title, scene.date) {
+                savedSceneLookup.isSaved(scene)
+            }
+            if (isSceneSaved) {
+                val badgeAlpha = if (effectiveCoverData == null || isCoverError) 1f else coverImageAlpha
+                SavedSceneBookmarkBadge(
+                    sceneId = scene.id,
+                    alphaMultiplier = badgeAlpha,
+                    compact = true
                 )
             }
         }
@@ -1231,18 +1220,43 @@ private fun HistorySceneListRow(
                 .heightIn(min = thumbnailHeight),
             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
         ) {
-            Text(
-                text = displayTitle,
-                color = colors.textPrimary,
-                fontSize = if (isJav) 14.5.sp else 13.5.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = if (isJav) 18.5.sp else 17.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("history_item_title_${scene.id}")
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Text(
+                    text = displayTitle,
+                    color = colors.textPrimary,
+                    fontSize = if (isJav) 14.5.sp else 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = if (isJav) 18.5.sp else 17.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .testTag("history_item_title_${scene.id}")
+                )
+
+                if (!durationBadgeText.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = durationBadgeText,
+                            color = colors.textSecondary.copy(alpha = 0.86f),
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .testTag("history_item_duration_${scene.id}")
+                        )
+                    }
+                }
+            }
 
             if (primaryPerformer.isNotEmpty()) {
                 Row(

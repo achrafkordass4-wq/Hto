@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
@@ -172,9 +171,7 @@ fun AccountProfileBannerCard(
         if (cleanBackgroundUrl.isEmpty()) null else {
             ImageRequest.Builder(context)
                 .data(bgModel)
-                .size(1080, 540)
                 .precision(Precision.INEXACT)
-                .bitmapConfig(Bitmap.Config.RGB_565)
                 .crossfade(220)
                 .build()
         }

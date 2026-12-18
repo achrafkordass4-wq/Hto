@@ -400,6 +400,68 @@ class ActorPhotoPersistenceFixTest {
             zoom = Float.NaN
         )
         assertTrue(crop.width > 0 && crop.height > 0)
+        assertEquals(crop.width, crop.height)
         assertTrue(crop.residualBiasX.isFinite() && crop.residualBiasY.isFinite())
+    }
+
+    @Test
+    fun adjustPhoto_cloudUploadAndRestoreRoundTripPreservesFramingAndUrls() {
+        val originalUrl = "https://stashdb.org/images/original-portrait.jpg"
+        val customUrl = "https://stashdb.org/images/custom-alternate.jpg"
+        val editedActor = ActorEntity(
+            id = "actor-custom-1",
+            stashDbId = "stash-uuid-1",
+            name = "Test Performer",
+            imageUrl = customUrl,
+            originalImageUrl = originalUrl,
+            imagePositionX = 27.5f,
+            imagePositionY = 64.0f,
+            imageZoom = 2.15f,
+            isJavStash = false,
+            createdAt = 1_700_000_000_000L
+        )
+
+        val encoded = CloudBackupCodec.encode(
+            links = emptyList(),
+            actors = listOf(editedActor),
+            studios = emptyList(),
+            bookmarkedIds = emptySet(),
+            savedCatalogScenes = emptyList(),
+            compress = true
+        )
+        val decoded = CloudBackupCodec.decode(encoded.payload).getOrThrow()
+        assertEquals(1, decoded.actors.size)
+        val restored = decoded.actors.single()
+        assertEquals(customUrl, restored.imageUrl)
+        assertEquals(originalUrl, restored.originalImageUrl)
+        assertEquals(27.5f, restored.imagePositionX, 0.01f)
+        assertEquals(64.0f, restored.imagePositionY, 0.01f)
+        assertEquals(2.15f, restored.imageZoom, 0.01f)
+
+        // Fresh install restore merge against untouched local default preserves cloud Adjust Photo state
+        val untouchedLocal = editedActor.copy(
+            imageUrl = originalUrl,
+            originalImageUrl = originalUrl,
+            imagePositionX = 50f,
+            imagePositionY = 0f,
+            imageZoom = 1.0f
+        )
+        val merged = CloudSyncSafetyEngine.smartMergeBackup(
+            local = DecodedBackupData(
+                links = emptyList(),
+                actors = listOf(untouchedLocal),
+                studios = emptyList(),
+                bookmarkedIds = emptySet(),
+                savedCatalogScenes = emptyList()
+            ),
+            remote = decoded,
+            preferCloudSettingsWhenLocalUnchanged = true
+        ).mergedData
+        val mergedActor = merged.actors.single()
+        assertEquals(customUrl, mergedActor.imageUrl)
+        assertEquals(originalUrl, mergedActor.originalImageUrl)
+        assertEquals(27.5f, mergedActor.imagePositionX, 0.01f)
+        assertEquals(64.0f, mergedActor.imagePositionY, 0.01f)
+        assertEquals(2.15f, mergedActor.imageZoom, 0.01f)
     }
 }

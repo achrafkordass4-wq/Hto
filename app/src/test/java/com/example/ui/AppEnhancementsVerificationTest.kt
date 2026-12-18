@@ -34,6 +34,8 @@ import com.example.ui.components.glass.LiquidGlassNavItem
 import com.example.ui.components.glass.LiquidGlassNavigationBar
 import com.example.ui.screens.CompactCatalogLinkCard
 import com.example.ui.screens.CompactCatalogLinkCardSkeleton
+import com.example.ui.screens.LandscapeLogoOverlayState
+import com.example.ui.screens.LocalLandscapeLogoState
 import com.example.ui.screens.SavedSceneSortEngine
 import com.example.ui.screens.SavedSceneSortOption
 import com.example.ui.screens.SceneDetailsTagsSection
@@ -531,5 +533,62 @@ class AppEnhancementsVerificationTest {
         assertTrue(javCoverHeightDp > stdCoverHeightDp)
         assertEquals(javCoverHeightDp + 7f + 19f + 3f + 16f, (javSkel.bottom - javSkel.top).value, 1.0f)
         assertTrue((javSkel.bottom - javSkel.top) > (stdSkel.bottom - stdSkel.top))
+    }
+
+    @Test
+    fun compactCatalogLinkCard_rendersDurationBesideTitleOnRightAndNotOnCover() {
+        var showDuration by mutableStateOf(true)
+        var cardClicks = 0
+        val scene = StashScene(
+            id = "dur-card-1",
+            title = "Short Title",
+            date = "2026-01-15",
+            studioName = "Studio One",
+            durationSeconds = 754,
+            femalePerformers = listOf(StashPerformer(id = "p-1", name = "Jane Doe"))
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalLandscapeLogoState provides LandscapeLogoOverlayState(
+                    showSceneDurationBadge = showDuration
+                )
+            ) {
+                GVJVaultTheme {
+                    CompactCatalogLinkCard(
+                        scene = scene,
+                        onActorClick = {},
+                        onStudioClick = {},
+                        onCardClick = { cardClicks++ },
+                        modifier = Modifier.width(200.dp)
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("catalog_card_duration_badge_${scene.id}").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("catalog_card_duration_text_${scene.id}").assertIsDisplayed()
+        composeTestRule.onNodeWithText("12:34").assertIsDisplayed()
+
+        val titleBounds = composeTestRule.onNodeWithText("Short Title").getUnclippedBoundsInRoot()
+        val durationBounds = composeTestRule.onNodeWithTag("catalog_card_duration_text_${scene.id}").getUnclippedBoundsInRoot()
+        val performerBounds = composeTestRule.onNodeWithText("Jane Doe").getUnclippedBoundsInRoot()
+
+        assertTrue(
+            "Expected duration to sit to the right of title: duration.left=${durationBounds.left}, title.right=${titleBounds.right}",
+            durationBounds.left >= titleBounds.right
+        )
+        assertTrue(
+            "Expected duration on title row above performer/date row: duration.bottom=${durationBounds.bottom}, performer.top=${performerBounds.top}",
+            durationBounds.bottom <= performerBounds.top
+        )
+
+        composeTestRule.onNodeWithTag("catalog_card_duration_text_${scene.id}").performClick()
+        assertEquals(1, cardClicks)
+
+        showDuration = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("catalog_card_duration_text_${scene.id}").assertDoesNotExist()
     }
 }

@@ -172,8 +172,8 @@ object ActorPhotoFraming {
 
     /**
      * Maps the user's 1:1 Adjust Photo selection ([posX], [posY], [zoom]) on an EXIF-oriented
-     * [sourceWidth] x [sourceHeight] image into a horizontal 16:9 expanded crop capped at
-     * [maxWidth] x [maxHeight] (1920x1080 Full HD) without losing vertical coverage of the 1:1 frame.
+     * [sourceWidth] x [sourceHeight] image into an exact 1:1 square crop at native source
+     * resolution with zero downscaling and zero compression loss.
      */
     fun computeFullHdCropRect(
         sourceWidth: Int,
@@ -181,8 +181,8 @@ object ActorPhotoFraming {
         posX: Float,
         posY: Float,
         zoom: Float,
-        maxWidth: Int = ACTOR_CROP_MAX_WIDTH,
-        maxHeight: Int = ACTOR_CROP_MAX_HEIGHT
+        @Suppress("UNUSED_PARAMETER") maxWidth: Int = ACTOR_CROP_MAX_WIDTH,
+        @Suppress("UNUSED_PARAMETER") maxHeight: Int = ACTOR_CROP_MAX_HEIGHT
     ): ActorCropRect {
         val w = sourceWidth.coerceAtLeast(1)
         val h = sourceHeight.coerceAtLeast(1)
@@ -190,63 +190,24 @@ object ActorPhotoFraming {
         val fracX = (posX.takeIf { it.isFinite() }?.coerceIn(0f, 100f) ?: DEFAULT_POS_X) / 100f
         val fracY = (posY.takeIf { it.isFinite() }?.coerceIn(0f, 100f) ?: DEFAULT_POS_Y) / 100f
 
-        val minSide = kotlin.math.min(w, h).toFloat()
-        val squareSide = (minSide / z).coerceIn(1f, minSide)
-        val squareLeft = (w.toFloat() - squareSide) * fracX
-        val squareTop = (h.toFloat() - squareSide) * fracY
-        val centerX = squareLeft + squareSide / 2f
-        val centerY = squareTop + squareSide / 2f
+        val minSide = kotlin.math.min(w, h)
+        val squareSideF = (minSide.toFloat() / z).coerceIn(1f, minSide.toFloat())
+        val side = kotlin.math.round(squareSideF).toInt().coerceIn(1, minSide)
 
-        val cropHf = squareSide.coerceIn(1f, h.toFloat())
-        val targetWf = cropHf * (16f / 9f)
-        val cropWf = targetWf.coerceIn(kotlin.math.min(cropHf, w.toFloat()), w.toFloat())
-
-        val maxLeft = kotlin.math.max(0f, w.toFloat() - cropWf)
-        val maxTop = kotlin.math.max(0f, h.toFloat() - cropHf)
-        val cropLeftF = (centerX - cropWf / 2f).coerceIn(0f, maxLeft)
-        val cropTopF = (centerY - cropHf / 2f).coerceIn(0f, maxTop)
-
-        val left = kotlin.math.round(cropLeftF).toInt().coerceIn(0, kotlin.math.max(0, w - 1))
-        val top = kotlin.math.round(cropTopF).toInt().coerceIn(0, kotlin.math.max(0, h - 1))
-        val cropW = kotlin.math.round(cropWf).toInt().coerceIn(1, w - left)
-        val cropH = kotlin.math.round(cropHf).toInt().coerceIn(1, h - top)
-
-        val slackX = (cropW - cropH).toFloat()
-        val residualBiasX = if (slackX > 0.5f) {
-            val fracInCropX = ((squareLeft - left.toFloat()) / slackX).coerceIn(0f, 1f)
-            (fracInCropX * 2f - 1f).coerceIn(-1f, 1f)
-        } else {
-            0f
-        }
-
-        val slackY = (cropH - cropW).toFloat()
-        val residualBiasY = if (slackY > 0.5f) {
-            val fracInCropY = ((squareTop - top.toFloat()) / slackY).coerceIn(0f, 1f)
-            (fracInCropY * 2f - 1f).coerceIn(-1f, 1f)
-        } else {
-            0f
-        }
-
-        val (targetWidth, targetHeight) = if (cropW > maxWidth || cropH > maxHeight) {
-            val scale = kotlin.math.min(
-                maxWidth.toFloat() / cropW.toFloat(),
-                maxHeight.toFloat() / cropH.toFloat()
-            )
-            kotlin.math.max(1, kotlin.math.round(cropW * scale).toInt()) to
-                kotlin.math.max(1, kotlin.math.round(cropH * scale).toInt())
-        } else {
-            cropW to cropH
-        }
+        val maxLeft = kotlin.math.max(0, w - side)
+        val maxTop = kotlin.math.max(0, h - side)
+        val left = kotlin.math.round(maxLeft.toFloat() * fracX).toInt().coerceIn(0, maxLeft)
+        val top = kotlin.math.round(maxTop.toFloat() * fracY).toInt().coerceIn(0, maxTop)
 
         return ActorCropRect(
             left = left,
             top = top,
-            width = cropW,
-            height = cropH,
-            targetWidth = targetWidth,
-            targetHeight = targetHeight,
-            residualBiasX = residualBiasX,
-            residualBiasY = residualBiasY
+            width = side,
+            height = side,
+            targetWidth = side,
+            targetHeight = side,
+            residualBiasX = 0f,
+            residualBiasY = 0f
         )
     }
 }

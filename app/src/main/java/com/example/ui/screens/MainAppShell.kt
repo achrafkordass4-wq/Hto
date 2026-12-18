@@ -201,6 +201,13 @@ fun MainAppShell(viewModel: MainViewModel) {
     val studioLogosByName by viewModel.studioLogosByName.collectAsStateWithLifecycle()
     val parsedLogoConfigs by viewModel.studioLogoConfigsMap.collectAsStateWithLifecycle()
     val allLinks by viewModel.allLinks.collectAsStateWithLifecycle()
+    val savedCatalogScenes by viewModel.savedCatalogScenes.collectAsStateWithLifecycle()
+    val savedSceneLookup = remember(savedCatalogScenes, allLinks) {
+        com.example.data.util.SavedSceneLookup.from(
+            links = allLinks,
+            savedCatalogScenes = savedCatalogScenes
+        )
+    }
     val manualUnlinkedSceneIds = remember(allLinks) {
         allLinks.asSequence()
             .filter { it.stashDbId.isNullOrBlank() }
@@ -334,7 +341,8 @@ fun MainAppShell(viewModel: MainViewModel) {
         LocalNavBarBottomInset provides navBarBottomInsetDp,
         LocalHazeState provides (if (keepHazeCapture) hazeState else null),
         com.example.ui.components.LocalCardEdgeEffectEnabled provides currentSettings.edgeEffectEnabled,
-        com.example.ui.components.LocalSavedActorIndex provides savedActorIndex
+        com.example.ui.components.LocalSavedActorIndex provides savedActorIndex,
+        com.example.ui.components.LocalSavedSceneLookup provides savedSceneLookup
     ) {
                 Scaffold(
                     containerColor = palette.bg,
@@ -1146,16 +1154,8 @@ fun MainAppShell(viewModel: MainViewModel) {
                         }
                         if (!isInPipMode) {
                             activeSceneActionsTarget?.let { target ->
-                                val savedCatalogScenes by viewModel.savedCatalogScenes.collectAsStateWithLifecycle()
-                                val allSavedLinks by viewModel.allLinks.collectAsStateWithLifecycle()
-                                val isTargetSceneSaved = remember(target.scene, savedCatalogScenes, allSavedLinks) {
-                                    target.scene?.let { sc ->
-                                        com.example.data.util.SceneSavePolicy.isSceneSaved(
-                                            scene = sc,
-                                            savedCatalogScenes = savedCatalogScenes,
-                                            links = allSavedLinks
-                                        )
-                                    } == true
+                                val isTargetSceneSaved = remember(target.scene, savedSceneLookup) {
+                                    savedSceneLookup.isSaved(target.scene)
                                 }
                                 val savedCfg = landscapeLogoState.configs[target.logoStudioItem.key]
                                     ?: com.example.data.local.entity.defaultStudioLogoConfigFor(target.logoStudioItem.key)
@@ -1269,7 +1269,7 @@ fun MainAppShell(viewModel: MainViewModel) {
                                                     }
                                                 },
                                                 inlineStreamLinksContent = { onCloseStream ->
-                                                    val currentStreams = remember(sc, allSavedLinks) {
+                                                    val currentStreams = remember(sc, allLinks) {
                                                         viewModel.getEmbeddedStreamsForScene(sc)
                                                     }
                                                     var draftMagnetHD by remember(sc.id) { mutableStateOf(currentStreams.magnetHD) }

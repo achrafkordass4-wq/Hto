@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,11 +18,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.util.SavedSceneLookup
 import com.example.network.StashDbApiService
 import com.example.network.StashPerformerLink
+import com.example.network.StashScene
+import com.example.ui.components.LocalSavedSceneLookup
 import com.example.ui.components.SettingsConfirmBottomSheet
 import com.example.ui.screens.ActorProfileHeader
 import com.example.ui.screens.ActorStudioScreen
+import com.example.ui.screens.CompactCatalogLinkCard
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.SavedCreatorsScreen
@@ -88,9 +93,17 @@ class ProfileGesturesAndHeaderSearchTest {
         var clickedLink: StashPerformerLink? = null
         val links = listOf(
             StashPerformerLink(
+                url = "https://www.iafd.com/person.rme/evaelfie",
+                siteName = "IAFD"
+            ),
+            StashPerformerLink(
                 url = "https://www.instagram.com/evaelfie/",
                 siteName = "Instagram",
                 iconCandidates = listOf(StashDbApiService.INSTAGRAM_SITE_LOGO_URL)
+            ),
+            StashPerformerLink(
+                url = "https://fansly.com/evaelfie",
+                siteName = "Fansly"
             ),
             StashPerformerLink(
                 url = "https://x.com/theevaelfie",
@@ -124,6 +137,7 @@ class ProfileGesturesAndHeaderSearchTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("actor_profile_links_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("actor_profile_links_label").assertIsDisplayed().assertTextContains("Links")
         composeTestRule.onNodeWithTag("actor_profile_link_0").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals("https://www.instagram.com/evaelfie/", clickedLink?.url)
@@ -132,11 +146,65 @@ class ProfileGesturesAndHeaderSearchTest {
         composeTestRule.waitForIdle()
         assertEquals("https://x.com/theevaelfie", clipboardManager.primaryClip?.getItemAt(0)?.text?.toString())
         composeTestRule.onNodeWithTag("actor_profile_link_2").assertIsDisplayed()
+        // Unsupported sites (IAFD, Fansly) are filtered out cleanly
+        composeTestRule.onNodeWithTag("actor_profile_link_3").assertDoesNotExist()
 
         // Actor name remains long-clickable above the links row
         composeTestRule.onNodeWithTag("actor_profile_name").performTouchInput { longClick() }
         composeTestRule.waitForIdle()
         assertEquals("Eva Elfie", clipboardManager.primaryClip?.getItemAt(0)?.text?.toString())
+    }
+
+    @Test
+    fun compactCatalogLinkCard_showsBookmarkBadgeOnlyForSavedScenesWhenNotInMultiSelect() {
+        val savedScene = StashScene(
+            id = "saved-scene-1",
+            title = "Saved Scene",
+            coverUrl = ""
+        )
+        val unsavedScene = StashScene(
+            id = "unsaved-scene-2",
+            title = "Unsaved Scene",
+            coverUrl = ""
+        )
+        val lookup = SavedSceneLookup.from(
+            links = emptyList(),
+            savedCatalogScenes = listOf(savedScene)
+        )
+
+        var multiSelect by mutableStateOf(false)
+        composeTestRule.setContent {
+            GVJVaultTheme {
+                CompositionLocalProvider(LocalSavedSceneLookup provides lookup) {
+                    androidx.compose.foundation.layout.Column {
+                        CompactCatalogLinkCard(
+                            scene = savedScene,
+                            onActorClick = {},
+                            onStudioClick = {},
+                            onCardClick = {},
+                            isMultiSelectMode = multiSelect
+                        )
+                        CompactCatalogLinkCard(
+                            scene = unsavedScene,
+                            onActorClick = {},
+                            onStudioClick = {},
+                            onCardClick = {},
+                            isMultiSelectMode = false
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("scene_cover_bookmark_badge_saved-scene-1", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("scene_cover_bookmark_badge_unsaved-scene-2", useUnmergedTree = true).assertDoesNotExist()
+
+        // Multi-select hides bookmark badge so selection circle owns TopEnd cleanly
+        multiSelect = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("saved_card_select_badge_saved-scene-1", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("scene_cover_bookmark_badge_saved-scene-1", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

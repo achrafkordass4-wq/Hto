@@ -37,7 +37,7 @@ class ActorFullHdCropTest {
     }
 
     @Test
-    fun computeFullHdCropRect_expandsZoomedSelectionTo16By9At1920x1080() {
+    fun computeFullHdCropRect_producesStrictOneToOneSquareWithoutDownscaling() {
         val rect = ActorPhotoFraming.computeFullHdCropRect(
             sourceWidth = 4000,
             sourceHeight = 3000,
@@ -45,17 +45,19 @@ class ActorFullHdCropTest {
             posY = 50f,
             zoom = 2.0f
         )
-        // squareSide = 3000 / 2 = 1500; expanded 16:9 width = 1500 * 16/9 = 2667
+        // squareSide = 3000 / 2 = 1500; strict 1:1 native dimensions with no 16:9 expansion and no cap
+        assertEquals(1500, rect.width)
         assertEquals(1500, rect.height)
-        assertEquals(2667, rect.width)
-        assertEquals(1920, rect.targetWidth)
-        assertEquals(1080, rect.targetHeight)
-        assertEquals(0f, rect.residualBiasX, 0.02f)
-        assertEquals(0f, rect.residualBiasY, 0.02f)
+        assertEquals(1500, rect.targetWidth)
+        assertEquals(1500, rect.targetHeight)
+        assertEquals(1250, rect.left)
+        assertEquals(750, rect.top)
+        assertEquals(0f, rect.residualBiasX, 0.001f)
+        assertEquals(0f, rect.residualBiasY, 0.001f)
     }
 
     @Test
-    fun computeFullHdCropRect_edgeClampingPreservesResidualBias() {
+    fun computeFullHdCropRect_edgeClampingStaysStrictOneToOneWithZeroResidualBias() {
         val leftEdge = ActorPhotoFraming.computeFullHdCropRect(
             sourceWidth = 1920,
             sourceHeight = 1080,
@@ -63,9 +65,14 @@ class ActorFullHdCropTest {
             posY = 0f,
             zoom = 1.0f
         )
-        assertEquals(1920, leftEdge.targetWidth)
+        assertEquals(0, leftEdge.left)
+        assertEquals(0, leftEdge.top)
+        assertEquals(1080, leftEdge.width)
+        assertEquals(1080, leftEdge.height)
+        assertEquals(1080, leftEdge.targetWidth)
         assertEquals(1080, leftEdge.targetHeight)
-        assertEquals(-1.0f, leftEdge.residualBiasX, 0.01f)
+        assertEquals(0f, leftEdge.residualBiasX, 0.001f)
+        assertEquals(0f, leftEdge.residualBiasY, 0.001f)
 
         val rightEdge = ActorPhotoFraming.computeFullHdCropRect(
             sourceWidth = 1920,
@@ -74,11 +81,14 @@ class ActorFullHdCropTest {
             posY = 0f,
             zoom = 1.0f
         )
-        assertEquals(1.0f, rightEdge.residualBiasX, 0.01f)
+        assertEquals(840, rightEdge.left)
+        assertEquals(1080, rightEdge.width)
+        assertEquals(1080, rightEdge.height)
+        assertEquals(0f, rightEdge.residualBiasX, 0.001f)
     }
 
     @Test
-    fun computeFullHdCropRect_portraitClampsWidthWithoutSlicing1By1Height() {
+    fun computeFullHdCropRect_portraitProducesExactOneToOneSquare() {
         val portraitFull = ActorPhotoFraming.computeFullHdCropRect(
             sourceWidth = 1080,
             sourceHeight = 1920,
@@ -91,7 +101,6 @@ class ActorFullHdCropTest {
         assertEquals(1080, portraitFull.targetWidth)
         assertEquals(1080, portraitFull.targetHeight)
 
-        // Zoomed portrait fits a true 16:9 region horizontally without upscaling beyond native crop
         val portraitZoomed = ActorPhotoFraming.computeFullHdCropRect(
             sourceWidth = 1080,
             sourceHeight = 1920,
@@ -99,50 +108,79 @@ class ActorFullHdCropTest {
             posY = 25f,
             zoom = 2.5f
         )
+        assertEquals(432, portraitZoomed.width)
         assertEquals(432, portraitZoomed.height)
-        assertEquals(768, portraitZoomed.width)
-        assertEquals(768, portraitZoomed.targetWidth)
+        assertEquals(432, portraitZoomed.targetWidth)
         assertEquals(432, portraitZoomed.targetHeight)
     }
 
     @Test
-    fun cropAndCompressActorFile_cropsSelectedAreaToFullHdAndDropsUncroppedRegions() {
+    fun cropAndCompressActorFile_cropsExactOneToOneLosslesslyWithoutDownscalingOrCompression() {
         val tempDir = File(app.cacheDir, "crop_test_${System.nanoTime()}").apply { mkdirs() }
-        val srcFile = File(tempDir, "source_4k.jpg")
-        val outFile = File(tempDir, "cropped_fhd.jpg")
+        val srcFile = File(tempDir, "source_4k.png")
+        val outFile = File(tempDir, "cropped_1to1.img")
 
-        // Paint left half bright RED and right half bright BLUE on a 3840x2160 canvas
+        // Paint left half exact Color.rgb(210, 42, 77) and right half Color.BLUE on a 3840x2160 canvas
+        val exactLeftColor = Color.rgb(210, 42, 77)
         val bmp = Bitmap.createBitmap(3840, 2160, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint()
-        paint.color = Color.RED
+        paint.color = exactLeftColor
         canvas.drawRect(0f, 0f, 1920f, 2160f, paint)
         paint.color = Color.BLUE
         canvas.drawRect(1920f, 0f, 3840f, 2160f, paint)
-        FileOutputStream(srcFile).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        FileOutputStream(srcFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bmp.recycle()
 
+        // zoom = 1.5 -> side = 2160 / 1.5 = 1440 (> 1080, must NOT be downscaled), posX = 0 -> left half only
         val result = ProfileImageOptimizer.cropAndCompressActorFile(
             sourceFile = srcFile,
             outputFile = outFile,
             posX = 0f,
             posY = 50f,
-            zoom = 2.0f
+            zoom = 1.5f
         )
         requireNotNull(result)
-        assertEquals(-1.0f, result.residualBiasX, 0.02f)
+        assertEquals(1440, result.width)
+        assertEquals(1440, result.height)
+        assertEquals(0f, result.residualBiasX, 0.001f)
+        assertEquals(0f, result.residualBiasY, 0.001f)
 
         val outOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(outFile.absolutePath, outOpts)
-        assertEquals(1920, outOpts.outWidth)
-        assertEquals(1080, outOpts.outHeight)
+        assertEquals(1440, outOpts.outWidth)
+        assertEquals(1440, outOpts.outHeight)
+        assertEquals("image/png", outOpts.outMimeType)
 
-        // Verify left-aligned 2.0x crop (`1920x1080` from `0..1920`) captured RED pixels and excluded BLUE half
+        // Lossless pixel verification: exact RGB values must match bit-for-bit
         val decodedOut = BitmapFactory.decodeFile(outFile.absolutePath)
-        val samplePixel = decodedOut.getPixel(100, 540)
-        assertTrue(Color.red(samplePixel) > 180)
-        assertTrue(Color.blue(samplePixel) < 60)
+        assertEquals(exactLeftColor, decodedOut.getPixel(500, 720))
         decodedOut.recycle()
+        tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun cropAndCompressActorFile_preservesOriginalBytesVerbatimWhenAlreadyExactOneToOne() {
+        val tempDir = File(app.cacheDir, "verbatim_test_${System.nanoTime()}").apply { mkdirs() }
+        val srcFile = File(tempDir, "square_orig.jpg")
+        val outFile = File(tempDir, "square_out.img")
+
+        val bmp = Bitmap.createBitmap(1200, 1200, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(Color.MAGENTA)
+        FileOutputStream(srcFile).use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        bmp.recycle()
+
+        val result = ProfileImageOptimizer.cropAndCompressActorFile(
+            sourceFile = srcFile,
+            outputFile = outFile,
+            posX = 50f,
+            posY = 0f,
+            zoom = 1.0f
+        )
+        requireNotNull(result)
+        assertEquals(1200, result.width)
+        assertEquals(1200, result.height)
+        assertTrue(srcFile.readBytes().contentEquals(outFile.readBytes()))
         tempDir.deleteRecursively()
     }
 
@@ -152,7 +190,7 @@ class ActorFullHdCropTest {
         val dir = File(app.filesDir, "actor_media").apply { mkdirs() }
         val key = ProfileImageOptimizer.actorFramingKey(url, posX = 10f, posY = 20f, zoom = 2.2f)!!
         val cachedFile = File(dir, "act_${key}.img").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
-        File(dir, "act_${key}.meta").writeText("-0.42,0.0")
+        File(dir, "act_${key}.meta").writeText("0.0,0.0")
         ProfileImageOptimizer.warmActorIndexAsync(app, forceReload = true)
 
         val matchedDisplay = ProfileImageOptimizer.resolveActorDisplay(
@@ -165,7 +203,8 @@ class ActorFullHdCropTest {
         )
         assertTrue(matchedDisplay.isCroppedLocalCache)
         assertEquals(1.0f, matchedDisplay.zoom, 0.001f)
-        assertEquals(-0.42f, matchedDisplay.biasX, 0.001f)
+        assertEquals(0.0f, matchedDisplay.biasX, 0.001f)
+        assertEquals(0.0f, matchedDisplay.biasY, 0.001f)
         assertEquals(cachedFile.absolutePath, (matchedDisplay.request.data as File).absolutePath)
         assertEquals(CachePolicy.DISABLED, matchedDisplay.request.diskCachePolicy)
 

@@ -4626,7 +4626,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun scheduleWarmActorImages(actors: List<ActorEntity>) {
-        if (actors.isEmpty()) return
         val framedActors = actors.asSequence()
             .filter {
                 val u = it.imageUrl.trim()
@@ -4641,7 +4640,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             .toList()
-        if (framedActors.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
             val appCtx = getApplication<Application>()
             val activeKeys = actors.mapNotNull { actor ->
@@ -5418,8 +5416,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            if (merged.actors.isNotEmpty()) {
-                scheduleWarmActorImages(merged.actors)
+            if (merged.actors.isNotEmpty() || replaceAll) {
+                val persistedActors = repository.allActors.first()
+                scheduleWarmActorImages(persistedActors)
             }
 
             // Persist all SharedPreferences-backed collections synchronously (commit) so crash/relaunch never loses restored data
@@ -5542,6 +5541,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 for (saved in trailingSaves) {
                     deferredActorSavesDuringMerge.remove(saved.id, saved)
                 }
+                scheduleWarmActorImages(repository.allActors.first())
                 hasDeferredSyncDuringRestore = true
             }
             if (hasDeferredSyncDuringRestore) {
@@ -6022,8 +6022,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val seqAfterMerge = localVaultMutationSeq.get()
                     var mergedPushAttempted = false
                     var mergedPushSucceeded = false
-                    // ONLY push unified merged backup if local device genuinely had unique real user items before sign-in
-                    if (localRealItems > 0 && mergeRes.preservedLocalCount > 0) {
+                    // Push unified merged backup whenever local device genuinely had real user items not yet reflected in remote
+                    if (localRealItems > 0 &&
+                        (mergeRes.preservedLocalCount > 0 || mergeRes.addedFromRemoteCount >= 0)
+                    ) {
                         val mergedEncoded = buildCompressedBackup()
                         val mergedRealItems = computeLocalRealUserItemsCount()
                         if (mergedRealItems > 0 &&

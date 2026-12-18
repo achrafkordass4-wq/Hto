@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 class PerformerLinksTest {
 
     @Test
-    fun parsePerformerLinksJson_ordersFlagshipSocialsFirstPreservesAllAndDeduplicatesMirrors() {
+    fun parsePerformerLinksJson_capturesOnlyInstagramXOnlyFansAndDeduplicatesMirrors() {
         val json = JSONObject(
             """
             {
@@ -105,49 +105,36 @@ class PerformerLinksTest {
         )
 
         val links = StashDbApiService.parsePerformerLinksJson(json, isJavStash = false)
-        assertEquals(6, links.size)
+        assertEquals(4, links.size)
         assertEquals(
-            listOf("Instagram", "Instagram", "X", "OnlyFans", "IAFD", "Fansly"),
+            listOf("Instagram", "Instagram", "X", "OnlyFans"),
             links.map { it.siteName }
         )
 
-        // Relative StashDB site icon resolved to absolute origin and deduplicated with curated URL
+        // Curated custom logo URLs always take priority first, with resolved API icon & favicon as fallbacks
         assertEquals(
             StashDbApiService.INSTAGRAM_SITE_LOGO_URL,
             links[0].primaryIconUrl
         )
-        assertEquals(1, links[0].iconCandidates.count { it == StashDbApiService.INSTAGRAM_SITE_LOGO_URL })
+        assertTrue(
+            links[0].iconCandidates.contains("https://stashdb.org/images/site/81521bc1-4f71-436b-9e8a-064d3a7171b4?v=1785340164")
+        )
 
         // Distinct second Instagram account preserved
         assertEquals("https://www.instagram.com/example_ig_backup/", links[1].url)
 
-        // twitter.com + x.com duplicate merged, preserving X curated logo & merged API icon candidate
+        // twitter.com + x.com duplicate merged, preserving X custom logo & merged API icon fallback
         assertEquals(StashDbApiService.X_SITE_LOGO_URL, links[2].primaryIconUrl)
         assertTrue(
             links[2].iconCandidates.contains("https://stashdb.org/images/site/cabc08d1-077d-48e2-a0e5-8a5fb4987dfd?v=999999")
         )
 
-        // OnlyFans with blank icon falls back to curated StashDB logo
+        // OnlyFans uses custom OnlyFans logo URL first
         assertEquals(StashDbApiService.ONLYFANS_SITE_LOGO_URL, links[3].primaryIconUrl)
-
-        // Non-flagship site keeps official icon first and favicon second
-        assertEquals(
-            listOf(
-                "https://stashdb.org/images/site/iafd-icon?v=1",
-                "https://www.google.com/s2/favicons?domain=iafd.com&sz=128"
-            ),
-            links[4].iconCandidates
-        )
-
-        // Non-flagship site with JSON null icon falls back to Google S2 favicon (no literal "null")
-        assertEquals(
-            listOf("https://www.google.com/s2/favicons?domain=fansly.com&sz=128"),
-            links[5].iconCandidates
-        )
     }
 
     @Test
-    fun parsePerformerLinksJson_javStashPrefersCuratedFlagshipLogosAndResolvesRelativeJavIcons() {
+    fun parsePerformerLinksJson_javStashExcludesUnsupportedSitesAndUsesCuratedLogos() {
         val json = JSONObject(
             """
             {
@@ -182,11 +169,21 @@ class PerformerLinksTest {
         )
 
         val links = StashDbApiService.parsePerformerLinksJson(json, isJavStash = true)
-        assertEquals(3, links.size)
+        assertEquals(1, links.size)
+        assertEquals("X", links[0].siteName)
         assertEquals(StashDbApiService.X_SITE_LOGO_URL, links[0].iconCandidates[0])
         assertEquals("https://javstash.org/images/site/jav-old-bird?v=1", links[0].iconCandidates[1])
-        assertEquals("https://javstash.org/images/site/fantia-id?v=7", links[1].iconCandidates[0])
-        assertEquals("https://www.google.com/s2/favicons?domain=ameblo.jp&sz=128", links[2].primaryIconUrl)
+
+        val filtered = StashDbApiService.filterSupportedSocialLinks(
+            listOf(
+                StashPerformerLink(url = "https://fantia.jp/1", siteName = "Fantia"),
+                StashPerformerLink(url = "https://onlyfans.com/star", siteName = "OnlyFans"),
+                StashPerformerLink(url = "https://instagram.com/star", siteName = "Instagram")
+            )
+        )
+        assertEquals(listOf("Instagram", "OnlyFans"), filtered.map { it.siteName })
+        assertEquals(StashDbApiService.INSTAGRAM_SITE_LOGO_URL, filtered[0].primaryIconUrl)
+        assertEquals(StashDbApiService.ONLYFANS_SITE_LOGO_URL, filtered[1].primaryIconUrl)
     }
 
     @Test

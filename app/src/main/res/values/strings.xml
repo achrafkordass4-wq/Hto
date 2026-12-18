@@ -10,13 +10,13 @@
     <string name="settings_kanime_catalog_icons_subtitle">Show icons next to Kanime catalogue titles</string>
     <string name="settings_logo_on_details_title">Studio Logo on Scene Details</string>
     <string name="settings_logo_on_details_subtitle">Show the studio logo on the Scene Details cover when Logo on Landscape is enabled</string>
-    <string name="settings_scene_duration_badge_title">Scene Duration Badge</string>
-    <string name="settings_scene_duration_badge_subtitle">Capture and show scene duration at bottom-right of covers for StashDB, JAVStash, PornHub, and xHamster only</string>
+    <string name="settings_scene_duration_badge_title">Scene Duration</string>
+    <string name="settings_scene_duration_badge_subtitle">Capture and show scene duration beside the title on cards for StashDB, JAVStash, PornHub, and xHamster only</string>
     <string name="icon_style_outline">Outline</string>
     <string name="icon_style_broken">Broken</string>
     <string name="loading_logo_content_description">Goony application icon</string>
     <string name="loading_stage_preparing">Preparing workspace…</string>
-    <string name="adjust_photo_full_hd_badge">Full HD 16:9 Crop • 1920×1080</string>
+    <string name="adjust_photo_full_hd_badge">1:1 Original Crop • Uncompressed</string>
     <string name="adjust_photo_loading_original">Loading original photo…</string>
     <string name="adjust_photo_original_unavailable">Original photo unavailable offline</string>
     <string name="settings_filter_scenes_section">StashDB Content</string>
@@ -150,4 +150,5 @@
     <string name="tag_screen_empty">No scenes found for tag \"%1$s\"</string>
     <string name="tag_screen_clear_filter">Clear Filter</string>
     <string name="tag_screen_retry">Retry</string>
+    <string name="actor_profile_links_label">Links</string>
 </resources>

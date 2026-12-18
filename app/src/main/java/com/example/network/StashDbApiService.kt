@@ -1905,11 +1905,11 @@ object StashDbApiService {
     }
 
     internal const val INSTAGRAM_SITE_LOGO_URL =
-        "https://stashdb.org/images/site/81521bc1-4f71-436b-9e8a-064d3a7171b4?v=1785340164"
+        "https://img.magnific.com/free-vector/instagram-logo_1199-122.jpg?semt=ais_hybrid&w=740&q=80"
     internal const val X_SITE_LOGO_URL =
-        "https://stashdb.org/images/site/cabc08d1-077d-48e2-a0e5-8a5fb4987dfd?v=1781304814"
+        "https://img.magnific.com/free-vector/new-2023-twitter-logo-x-icon-design_1017-45418.jpg?semt=ais_hybrid&w=740&q=80"
     internal const val ONLYFANS_SITE_LOGO_URL =
-        "https://stashdb.org/images/site/b23eefa5-c14b-4444-8c68-0738925ebc53?v=1784039726"
+        "https://unn.ua/_next/image?url=https%3A%2F%2Fimg.unn.ua%2Fimg%2F2023%2F12%2F12%2F1702391720-3488-large.webp&w=720&q=75"
     private const val MAX_SITE_ICON_DATA_URI_LENGTH = 350_000
     private val TRACKING_QUERY_KEYS = setOf("igshid", "s", "t", "ref_src", "ref_url", "fbclid", "si")
 
@@ -1919,10 +1919,14 @@ object StashDbApiService {
     @Volatile
     private var javPerformerLinksQueryTier = 0
 
-    private enum class PrioritySocialPlatform(val sortOrder: Int, val curatedLogoUrl: String) {
-        INSTAGRAM(0, INSTAGRAM_SITE_LOGO_URL),
-        X(1, X_SITE_LOGO_URL),
-        ONLYFANS(2, ONLYFANS_SITE_LOGO_URL)
+    private enum class PrioritySocialPlatform(
+        val sortOrder: Int,
+        val displayName: String,
+        val curatedLogoUrl: String
+    ) {
+        INSTAGRAM(0, "Instagram", INSTAGRAM_SITE_LOGO_URL),
+        X(1, "X", X_SITE_LOGO_URL),
+        ONLYFANS(2, "OnlyFans", ONLYFANS_SITE_LOGO_URL)
     }
 
     private fun performerLinksCacheKey(id: String, isJavStash: Boolean): String =
@@ -1932,6 +1936,7 @@ object StashDbApiService {
         val clean = id.trim()
         if (clean.isEmpty()) return null
         return getCachedSearchValue(performerLinksCache, performerLinksCacheKey(clean, isJavStash))
+            ?.let(::filterSupportedSocialLinks)
     }
 
     private fun JSONObject.optCleanString(key: String): String {
@@ -1972,6 +1977,49 @@ object StashDbApiService {
             "onlyfans", "only fans" -> PrioritySocialPlatform.ONLYFANS
             else -> null
         }
+    }
+
+    fun filterSupportedSocialLinks(links: List<StashPerformerLink>): List<StashPerformerLink> {
+        if (links.isEmpty()) return emptyList()
+        data class Accepted(
+            val platform: PrioritySocialPlatform,
+            val orderIndex: Int,
+            val link: StashPerformerLink
+        )
+        val seenKeys = HashSet<String>(links.size)
+        val accepted = ArrayList<Accepted>(links.size)
+        for ((index, link) in links.withIndex()) {
+            val cleanUrl = link.url.trim()
+            if (cleanUrl.isEmpty()) continue
+            val isHttp = cleanUrl.startsWith("https://", ignoreCase = true) ||
+                cleanUrl.startsWith("http://", ignoreCase = true)
+            if (!isHttp) continue
+            val normalizedDomain = extractDomain(cleanUrl)?.let(::stripCommonHostPrefixes)
+            val platform = matchesPriorityPlatform(normalizedDomain, link.siteName) ?: continue
+            val dedupKey = canonicalPerformerLinkKey(cleanUrl)
+            if (!seenKeys.add(dedupKey)) continue
+            val orderedIcons = LinkedHashSet<String>(link.iconCandidates.size + 1).apply {
+                add(platform.curatedLogoUrl)
+                link.iconCandidates.forEach { candidate ->
+                    val trimmed = candidate.trim()
+                    if (trimmed.isNotEmpty()) add(trimmed)
+                }
+            }.toList()
+            accepted.add(
+                Accepted(
+                    platform = platform,
+                    orderIndex = index,
+                    link = link.copy(
+                        url = cleanUrl,
+                        siteName = platform.displayName,
+                        iconCandidates = orderedIcons
+                    )
+                )
+            )
+        }
+        return accepted
+            .sortedWith(compareBy<Accepted> { it.platform.sortOrder }.thenBy { it.orderIndex })
+            .map { it.link }
     }
 
     private fun normalizeSiteIconReference(rawIcon: String, isJavStash: Boolean): String? {
@@ -2087,13 +2135,9 @@ object StashDbApiService {
                 rawType.ifBlank { normalizedDomain ?: "Link" }
             }
 
-            val priorityPlatform = matchesPriorityPlatform(normalizedDomain, resolvedSiteName)
-            val displaySiteName = when (priorityPlatform) {
-                PrioritySocialPlatform.INSTAGRAM -> "Instagram"
-                PrioritySocialPlatform.X -> "X"
-                PrioritySocialPlatform.ONLYFANS -> "OnlyFans"
-                null -> resolvedSiteName
-            }
+            // Capture ONLY Instagram, X (Twitter), and OnlyFans
+            val priorityPlatform = matchesPriorityPlatform(normalizedDomain, resolvedSiteName) ?: continue
+            val displaySiteName = priorityPlatform.displayName
 
             val normalizedSiteIcon = normalizeSiteIconReference(rawIcon, isJavStash)
             val faviconDomain = normalizedDomain ?: siteDomain
@@ -2102,17 +2146,8 @@ object StashDbApiService {
                 ?.let { "https://www.google.com/s2/favicons?domain=$it&sz=128" }
 
             val candidates = LinkedHashSet<String>(4)
-            if (priorityPlatform != null) {
-                if (isJavStash) {
-                    candidates.add(priorityPlatform.curatedLogoUrl)
-                    normalizedSiteIcon?.let(candidates::add)
-                } else {
-                    normalizedSiteIcon?.let(candidates::add)
-                    candidates.add(priorityPlatform.curatedLogoUrl)
-                }
-            } else {
-                normalizedSiteIcon?.let(candidates::add)
-            }
+            candidates.add(priorityPlatform.curatedLogoUrl)
+            normalizedSiteIcon?.let(candidates::add)
             faviconUrl?.let(candidates::add)
 
             val dedupKey = canonicalPerformerLinkKey(rawUrl)
@@ -2122,7 +2157,7 @@ object StashDbApiService {
             } else {
                 byKey[dedupKey] = ParsedEntry(
                     dedupKey = dedupKey,
-                    priority = priorityPlatform?.sortOrder ?: 3,
+                    priority = priorityPlatform.sortOrder,
                     orderIndex = i,
                     url = rawUrl,
                     siteName = displaySiteName,

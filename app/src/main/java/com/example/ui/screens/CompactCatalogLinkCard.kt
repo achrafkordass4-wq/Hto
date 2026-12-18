@@ -91,6 +91,8 @@ import com.example.network.XhamsterCatalogScraper
 import com.example.ui.components.AppMotion
 import com.example.ui.components.CardSwipeMutedTrailerPreview
 import com.example.ui.components.LocalCardEdgeEffectEnabled
+import com.example.ui.components.LocalSavedSceneLookup
+import com.example.ui.components.SavedSceneBookmarkBadge
 import com.example.ui.components.cardEdgeEffect
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.isAppLightTheme
@@ -221,6 +223,10 @@ fun CompactCatalogLinkCard(
     val primaryActor = performers.firstOrNull()
 
     val landscapeLogoState = LocalLandscapeLogoState.current
+    val savedSceneLookup = LocalSavedSceneLookup.current
+    val isSceneSaved = remember(savedSceneLookup, scene.id, scene.title, scene.date) {
+        savedSceneLookup.isSaved(scene)
+    }
     val durationBadgeText = remember(
         scene.id,
         scene.durationSeconds,
@@ -608,8 +614,6 @@ fun CompactCatalogLinkCard(
 
             val coverReadyAlpha = if (effectiveCoverData == null || isImageError) 1f else coverReveal.alpha
             val isLogoFeatureActiveForCard = landscapeLogoState.isEnabledForScene(scene.isJavStash) && logoConfig.enabled
-            var isStudioLogoVisible by remember(scene.id, studioKey) { mutableStateOf(false) }
-            var resolvedLogoAspectRatio by remember(scene.id, studioKey) { mutableFloatStateOf(2.5f) }
 
             // Studio Logo on Landscape Card (when enabled in Catalogues Management)
             if (isLogoFeatureActiveForCard) {
@@ -645,23 +649,7 @@ fun CompactCatalogLinkCard(
                     studioName = rawStudioName,
                     config = logoConfig,
                     alphaMultiplier = coverReadyAlpha,
-                    modifier = Modifier.fillMaxSize(),
-                    onLogoPlacementChanged = { visible, ratio ->
-                        isStudioLogoVisible = visible
-                        resolvedLogoAspectRatio = ratio
-                    }
-                )
-            }
-
-            if (durationBadgeText != null && !isSwipeTrailerActive) {
-                SceneCoverDurationOverlayBadge(
-                    durationText = durationBadgeText,
-                    visibleLogoConfig = if (isLogoFeatureActiveForCard && isStudioLogoVisible) logoConfig else null,
-                    visibleLogoAspectRatio = resolvedLogoAspectRatio,
-                    alphaMultiplier = coverReadyAlpha,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("catalog_card_duration_badge_${scene.id}")
+                    modifier = Modifier.fillMaxSize()
                 )
             }
 
@@ -700,30 +688,66 @@ fun CompactCatalogLinkCard(
                         )
                     }
                 }
+            } else if (isSceneSaved && !isSwipeTrailerActive) {
+                SavedSceneBookmarkBadge(
+                    sceneId = scene.id,
+                    alphaMultiplier = coverReadyAlpha
+                )
             }
         }
 
         Spacer(modifier = Modifier.height(7.dp))
 
-        // Line 1: Title
-        Text(
-            text = displayTitle,
-            color = palette.textPrimary,
-            fontSize = 14.sp,
-            lineHeight = 19.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        // Line 1: Title & Duration
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(4.dp))
-                .combinedClickable(
-                    onClick = invokePrimaryCardClick,
-                    onLongClick = effectiveLongClick
-                )
-                .heightIn(min = 19.dp)
-                .semantics { role = Role.Button }
-        )
+                .heightIn(min = 19.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = displayTitle,
+                color = palette.textPrimary,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .clip(RoundedCornerShape(4.dp))
+                    .combinedClickable(
+                        role = Role.Button,
+                        onClick = invokePrimaryCardClick,
+                        onLongClick = effectiveLongClick
+                    )
+            )
+
+            if (!durationBadgeText.isNullOrBlank()) {
+                Spacer(modifier = Modifier.width(8.dp))
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        text = durationBadgeText,
+                        color = palette.textMuted,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .combinedClickable(
+                                role = Role.Button,
+                                onClick = invokePrimaryCardClick,
+                                onLongClick = effectiveLongClick
+                            )
+                            .testTag("catalog_card_duration_text_${scene.id}")
+                    )
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(3.dp))
 

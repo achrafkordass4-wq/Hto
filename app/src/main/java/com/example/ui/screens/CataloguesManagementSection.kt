@@ -3274,36 +3274,14 @@ fun StudioLogoCustomizerContent(
                     )
                 }
 
-                var isPreviewLogoVisible by remember(studioItem.key) { mutableStateOf(false) }
-                var previewLogoAspectRatio by remember(studioItem.key) { mutableFloatStateOf(2.5f) }
-                val landscapeLogoState = LocalLandscapeLogoState.current
-                val showPreviewDuration = landscapeLogoState.showSceneDurationBadge &&
-                    !studioItem.key.equals("sexmex", ignoreCase = true)
-
                 LandscapeCardStudioLogoBadge(
                     studioLogoUrl = resolvedLogoUrl,
                     fallbackDrawableRes = studioItem.fallbackDrawableRes,
                     studioName = studioItem.name,
                     config = draftConfig,
                     alphaMultiplier = 1f,
-                    modifier = Modifier.fillMaxSize(),
-                    onLogoPlacementChanged = { visible, ratio ->
-                        isPreviewLogoVisible = visible
-                        previewLogoAspectRatio = ratio
-                    }
+                    modifier = Modifier.fillMaxSize()
                 )
-
-                if (showPreviewDuration) {
-                    SceneCoverDurationOverlayBadge(
-                        durationText = "12:34",
-                        visibleLogoConfig = if (draftConfig.enabled && isPreviewLogoVisible) draftConfig else null,
-                        visibleLogoAspectRatio = previewLogoAspectRatio,
-                        alphaMultiplier = 1f,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("studio_logo_preview_duration_badge")
-                    )
-                }
             }
 
             // Scrollable Controls Section

@@ -33,7 +33,6 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 data class OptimizedProfileImage(
@@ -45,29 +44,23 @@ data class OptimizedProfileImage(
 )
 
 /**
- * Memory-safe image downloader, downsampler, and local compressor for Account Profile/Background
- * and Saved Actor Photos:
+ * Memory-safe image downloader and local cache for Account Profile/Background and Saved Actor Photos:
  * - Enforces a strict 20 MB streaming download ceiling (no giant in-memory byte arrays)
- * - Uses two-pass BitmapFactory / BitmapRegionDecoder decoding (inJustDecodeBounds + power-of-2 inSampleSize)
- * - Saved Actor photos: crops only the selected Adjust Photo framing (expanded horizontally to 16:9
- *   up to 1920x1080 Full HD), deletes the uncropped original download & Coil cache immediately, and
+ * - Zero lossy compression and zero downscaling for all cached images
+ * - Saved Actor photos: crops strictly to the selected 1:1 Adjust Photo framing without any
+ *   compression loss, deletes the temporary uncropped download & Coil cache immediately, and
  *   exposes an ephemeral remote preview request for re-adjusting later.
  */
 object ProfileImageOptimizer {
 
     private const val MAX_DOWNLOAD_BYTES = 20L * 1024L * 1024L // 20 MB ceiling
-    private const val PROFILE_MAX_EDGE = 512
-    private const val BACKGROUND_MAX_WIDTH = 1280
-    private const val BACKGROUND_MAX_HEIGHT = 720
-    private const val ACTOR_CROP_MAX_WIDTH = ActorPhotoFraming.ACTOR_CROP_MAX_WIDTH
-    private const val ACTOR_CROP_MAX_HEIGHT = ActorPhotoFraming.ACTOR_CROP_MAX_HEIGHT
-    private const val JPEG_QUALITY = 84
-    private const val ACTOR_JPEG_QUALITY = 88
+    private const val LOSSLESS_PNG_QUALITY = 100
     private const val MAX_CACHED_FILES = 16
     private const val ACTOR_MAX_CACHED_FILES = 500
-    private const val ACTOR_MAX_TOTAL_BYTES = 120L * 1024L * 1024L
+    private const val ACTOR_MAX_TOTAL_BYTES = 512L * 1024L * 1024L
     private const val CACHE_DIR_NAME = "profile_media"
     private const val ACTOR_CACHE_DIR_NAME = "actor_media"
+    private const val ACTOR_CACHE_KEY_VERSION = "1to1_raw_v2|"
     private const val EPHEMERAL_PREVIEW_MEM_PREFIX = "ephemeral_actor_orig_"
 
     private data class CachedActorEntry(
@@ -166,7 +159,7 @@ object ProfileImageOptimizer {
     ): String? {
         val cleanUrl = SupabaseSyncService.sanitizeAvatarUrl(rawUrl) ?: return null
         return sha256Short(
-            ActorPhotoFraming.framingCacheSignature(
+            ACTOR_CACHE_KEY_VERSION + ActorPhotoFraming.framingCacheSignature(
                 cleanUrl = cleanUrl,
                 posX = posX,
                 posY = posY,
@@ -284,7 +277,7 @@ object ProfileImageOptimizer {
             .allowHardware(true)
             .apply {
                 if (model is File) {
-                    // Local cropped 1920x1080 copy already lives in filesDir/actor_media — avoid duplicating in Coil disk cache
+                    // Local uncompressed 1:1 crop already lives in filesDir/actor_media — avoid duplicating in Coil disk cache
                     diskCachePolicy(CachePolicy.DISABLED)
                     memoryCacheKey("${model.absolutePath}_${model.length()}_$memoryKeySuffix")
                 } else {
@@ -445,13 +438,13 @@ object ProfileImageOptimizer {
 
     fun getCachedFile(context: Context, rawUrl: String, isBackground: Boolean): File? {
         val cleanUrl = SupabaseSyncService.sanitizeAvatarUrl(rawUrl) ?: return null
-        val prefix = if (isBackground) "bg" else "pf"
-        val file = File(mediaDir(context), "${prefix}_${sha256Short(cleanUrl)}.jpg")
+        val prefix = if (isBackground) "bg_raw" else "pf_raw"
+        val file = File(mediaDir(context), "${prefix}_${sha256Short(cleanUrl)}.img")
         return if (file.exists() && file.length() > 0L) file else null
     }
 
     /**
-     * Returns the locally compressed File when available for instant zero-jank Coil loading,
+     * Returns the locally cached uncompressed File when available for instant Coil loading,
      * falling back safely to the sanitized remote URL.
      */
     fun resolveModel(context: Context, rawUrl: String, isBackground: Boolean): Any {
@@ -550,8 +543,10 @@ object ProfileImageOptimizer {
     }
 
     /**
-     * Crops [sourceFile] strictly to the Adjust Photo selection expanded to 16:9 (up to 1920x1080 Full HD)
-     * and writes the compressed JPEG/WebP output to [outputFile].
+     * Crops [sourceFile] strictly to the selected 1:1 Adjust Photo region at full native resolution
+     * without any compression loss, writing lossless output to [outputFile].
+     * When [sourceFile] is already an exact 1:1 match with normal EXIF orientation, its original
+     * bytes are preserved verbatim.
      */
     internal fun cropAndCompressActorFile(
         sourceFile: File,
@@ -576,14 +571,24 @@ object ProfileImageOptimizer {
             sourceHeight = effH,
             posX = posX,
             posY = posY,
-            zoom = zoom,
-            maxWidth = ACTOR_CROP_MAX_WIDTH,
-            maxHeight = ACTOR_CROP_MAX_HEIGHT
+            zoom = zoom
         )
 
         val mimeLower = boundsOpts.outMimeType?.lowercase().orEmpty()
         val isHeifOrAvif = mimeLower.contains("heif") || mimeLower.contains("heic") || mimeLower.contains("avif")
-        var finalBitmap = decodeCroppedActorBitmap(
+        val isFullSquareUntouched = cropRect.left == 0 &&
+            cropRect.top == 0 &&
+            cropRect.width == effW &&
+            cropRect.height == effH &&
+            isNormalExifOrientation(exifOrientation) &&
+            !isHeifOrAvif
+
+        if (isFullSquareUntouched) {
+            sourceFile.copyTo(outputFile, overwrite = true)
+            return cropRect
+        }
+
+        val finalBitmap = decodeCroppedActorBitmap(
             file = sourceFile,
             rawW = rawW,
             rawH = rawH,
@@ -594,18 +599,8 @@ object ProfileImageOptimizer {
 
         try {
             FileOutputStream(outputFile).use { out ->
-                val compressed = if (finalBitmap.hasAlpha()) {
-                    @Suppress("DEPRECATION")
-                    val webpFmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        Bitmap.CompressFormat.WEBP_LOSSY
-                    } else {
-                        Bitmap.CompressFormat.WEBP
-                    }
-                    finalBitmap.compress(webpFmt, ACTOR_JPEG_QUALITY, out)
-                } else {
-                    finalBitmap.compress(Bitmap.CompressFormat.JPEG, ACTOR_JPEG_QUALITY, out)
-                }
-                if (!compressed) return null
+                val written = finalBitmap.compress(Bitmap.CompressFormat.PNG, LOSSLESS_PNG_QUALITY, out)
+                if (!written) return null
                 out.flush()
             }
             return cropRect
@@ -630,7 +625,7 @@ object ProfileImageOptimizer {
             residualBiasX = residualBiasX,
             residualBiasY = residualBiasY
         )
-        // Delete any previously cached uncompressed original copy held by Coil
+        // Delete any previously cached full uncropped copy held by Coil
         evictCoilCacheForUrl(appContext, cleanUrl)
         pruneActorCache(dir)
         _actorMediaVersion.update { it + 1 }
@@ -650,6 +645,10 @@ object ProfileImageOptimizer {
             ExifInterface.ORIENTATION_NORMAL
         )
     }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+    private fun isNormalExifOrientation(exifOrientation: Int): Boolean =
+        exifOrientation == ExifInterface.ORIENTATION_NORMAL ||
+            exifOrientation == ExifInterface.ORIENTATION_UNDEFINED
 
     private fun isExifDimensionsSwapped(exifOrientation: Int): Boolean =
         exifOrientation == ExifInterface.ORIENTATION_ROTATE_90 ||
@@ -708,17 +707,9 @@ object ProfileImageOptimizer {
         cropRect: ActorPhotoFraming.ActorCropRect,
         isHeifOrAvif: Boolean
     ): Bitmap? {
-        val sampleSize = calculatePowerOfTwoSampleSize(
-            srcWidth = cropRect.width,
-            srcHeight = cropRect.height,
-            maxWidth = cropRect.targetWidth,
-            maxHeight = cropRect.targetHeight
-        )
-
         if (isHeifOrAvif && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val decoded = runCatching {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, _, _ ->
-                    decoder.setTargetSampleSize(sampleSize)
                     decoder.crop = Rect(
                         cropRect.left,
                         cropRect.top,
@@ -729,11 +720,11 @@ object ProfileImageOptimizer {
                 }
             }.getOrNull()
             if (decoded != null) {
-                return scaleToExactTargetIfNeeded(decoded, cropRect.targetWidth, cropRect.targetHeight)
+                return decoded
             }
         }
 
-        // Fast OOM-safe partial region decode
+        // Fast native-resolution partial region decode (zero downsampling)
         val rawCropRect = mapOrientedRectToRaw(
             orientedLeft = cropRect.left,
             orientedTop = cropRect.top,
@@ -754,10 +745,10 @@ object ProfileImageOptimizer {
                 decoder?.let { regionDecoder ->
                     try {
                         val opts = BitmapFactory.Options().apply {
-                            inSampleSize = sampleSize
+                            inSampleSize = 1
                             inScaled = false
                             inPreferredConfig = Bitmap.Config.ARGB_8888
-                            inDither = true
+                            inDither = false
                         }
                         regionDecoder.decodeRegion(rawCropRect, opts)
                     } finally {
@@ -766,73 +757,40 @@ object ProfileImageOptimizer {
                 }
             }.getOrNull()
             if (regionBitmap != null) {
-                val oriented = applyExifOrientation(regionBitmap, exifOrientation)
-                return scaleToExactTargetIfNeeded(oriented, cropRect.targetWidth, cropRect.targetHeight)
+                return applyExifOrientation(regionBitmap, exifOrientation)
             }
         }
 
-        // Fallback full decode + exact oriented crop (e.g., formats without region decoder support)
-        val effW = if (isExifDimensionsSwapped(exifOrientation)) rawH else rawW
-        val effH = if (isExifDimensionsSwapped(exifOrientation)) rawW else rawH
-        val fallbackScale = min(
-            1f,
-            max(
-                (ACTOR_CROP_MAX_WIDTH * 2f) / max(1, effW).toFloat(),
-                (ACTOR_CROP_MAX_HEIGHT * 2f) / max(1, effH).toFloat()
-            )
-        )
-        val fallbackSample = if (fallbackScale < 1f) {
-            calculatePowerOfTwoSampleSize(rawW, rawH, max(1, (rawW * fallbackScale).roundToInt()), max(1, (rawH * fallbackScale).roundToInt()))
-        } else {
-            1
-        }
+        // Fallback full-resolution decode + exact oriented crop (e.g., formats without region decoder support)
         val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = fallbackSample
+            inSampleSize = 1
             inScaled = false
             inPreferredConfig = Bitmap.Config.ARGB_8888
-            inDither = true
+            inDither = false
         }
         val decodedFull = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return null
         val orientedFull = applyExifOrientation(decodedFull, exifOrientation)
-        val scaleX = orientedFull.width.toFloat() / max(1, effW).toFloat()
-        val scaleY = orientedFull.height.toFloat() / max(1, effH).toFloat()
-        val subLeft = (cropRect.left * scaleX).roundToInt().coerceIn(0, max(0, orientedFull.width - 1))
-        val subTop = (cropRect.top * scaleY).roundToInt().coerceIn(0, max(0, orientedFull.height - 1))
-        val subW = (cropRect.width * scaleX).roundToInt().coerceIn(1, orientedFull.width - subLeft)
-        val subH = (cropRect.height * scaleY).roundToInt().coerceIn(1, orientedFull.height - subTop)
-        val cropped = if (subLeft == 0 && subTop == 0 && subW == orientedFull.width && subH == orientedFull.height) {
+        val subLeft = cropRect.left.coerceIn(0, max(0, orientedFull.width - 1))
+        val subTop = cropRect.top.coerceIn(0, max(0, orientedFull.height - 1))
+        val subW = cropRect.width.coerceIn(1, orientedFull.width - subLeft)
+        val subH = cropRect.height.coerceIn(1, orientedFull.height - subTop)
+        return if (subLeft == 0 && subTop == 0 && subW == orientedFull.width && subH == orientedFull.height) {
             orientedFull
         } else {
             Bitmap.createBitmap(orientedFull, subLeft, subTop, subW, subH).also {
                 if (it !== orientedFull) orientedFull.recycle()
             }
         }
-        return scaleToExactTargetIfNeeded(cropped, cropRect.targetWidth, cropRect.targetHeight)
     }
 
     private fun applyExifOrientation(bitmap: Bitmap, exifOrientation: Int): Bitmap {
         val matrix = buildExifMatrix(exifOrientation)
         if (matrix.isIdentity) return bitmap
-        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, false)
         if (rotated !== bitmap) {
             bitmap.recycle()
         }
         return rotated
-    }
-
-    private fun scaleToExactTargetIfNeeded(bitmap: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
-        if (bitmap.width <= targetWidth && bitmap.height <= targetHeight) return bitmap
-        val scale = min(
-            targetWidth.toFloat() / max(1, bitmap.width).toFloat(),
-            targetHeight.toFloat() / max(1, bitmap.height).toFloat()
-        )
-        val dstW = max(1, (bitmap.width * scale).roundToInt())
-        val dstH = max(1, (bitmap.height * scale).roundToInt())
-        val scaled = Bitmap.createScaledBitmap(bitmap, dstW, dstH, true)
-        if (scaled !== bitmap) {
-            bitmap.recycle()
-        }
-        return scaled
     }
 
     private fun pruneActorCache(dir: File) {
@@ -868,10 +826,10 @@ object ProfileImageOptimizer {
 
         val appContext = context.applicationContext
         val dir = mediaDir(appContext)
-        val prefix = if (isBackground) "bg" else "pf"
-        val targetFile = File(dir, "${prefix}_${sha256Short(cleanUrl)}.jpg")
+        val prefix = if (isBackground) "bg_raw" else "pf_raw"
+        val targetFile = File(dir, "${prefix}_${sha256Short(cleanUrl)}.img")
 
-        // Fast path: already downloaded, downsampled, and compressed locally
+        // Fast path: already downloaded and cached losslessly locally
         if (targetFile.exists() && targetFile.length() > 0L) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(targetFile.absolutePath, bounds)
@@ -895,6 +853,7 @@ object ProfileImageOptimizer {
         val tmpOutput = File(dir, "${prefix}_${sha256Short(cleanUrl)}.tmp")
 
         try {
+            var contentType = ""
             executeImageRequestWithRefererFallback(cleanUrl).use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(
@@ -902,7 +861,7 @@ object ProfileImageOptimizer {
                     )
                 }
 
-                val contentType = response.header("Content-Type").orEmpty().lowercase()
+                contentType = response.header("Content-Type").orEmpty().lowercase()
                 if (contentType.isNotEmpty() &&
                     !contentType.startsWith("image/") &&
                     !contentType.contains("octet-stream")
@@ -942,7 +901,22 @@ object ProfileImageOptimizer {
                 }
             }
 
-            // Pass 1: Read original dimensions without allocating pixels
+            if (contentType.contains("svg")) {
+                moveTempIntoTarget(tmpDownload, targetFile)
+                targetFile.setLastModified(System.currentTimeMillis())
+                pruneCache(dir)
+                return@withContext Result.success(
+                    OptimizedProfileImage(
+                        sourceUrl = cleanUrl,
+                        localFile = targetFile,
+                        width = 0,
+                        height = 0,
+                        compressedBytes = targetFile.length()
+                    )
+                )
+            }
+
+            // Read original dimensions without allocating pixels
             val boundsOpts = BitmapFactory.Options().apply {
                 inJustDecodeBounds = true
             }
@@ -955,52 +929,45 @@ object ProfileImageOptimizer {
                 )
             }
 
-            val reqMaxWidth = if (isBackground) BACKGROUND_MAX_WIDTH else PROFILE_MAX_EDGE
-            val reqMaxHeight = if (isBackground) BACKGROUND_MAX_HEIGHT else PROFILE_MAX_EDGE
-
-            val sampleSize = calculatePowerOfTwoSampleSize(
-                srcWidth = srcWidth,
-                srcHeight = srcHeight,
-                maxWidth = reqMaxWidth,
-                maxHeight = reqMaxHeight
-            )
-
-            // Pass 2: Decode downsampled bitmap safely
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = if (isBackground) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
-                inDither = true
-            }
             val exifOrientation = readExifOrientation(tmpDownload)
+            val mimeLower = boundsOpts.outMimeType?.lowercase().orEmpty()
+            val isHeifOrAvif = mimeLower.contains("heif") || mimeLower.contains("heic") || mimeLower.contains("avif")
+
+            if (isNormalExifOrientation(exifOrientation) && !isHeifOrAvif) {
+                // Keep exact original image bytes with zero re-encoding and zero compression
+                moveTempIntoTarget(tmpDownload, targetFile)
+                targetFile.setLastModified(System.currentTimeMillis())
+                pruneCache(dir)
+                return@withContext Result.success(
+                    OptimizedProfileImage(
+                        sourceUrl = cleanUrl,
+                        localFile = targetFile,
+                        width = srcWidth,
+                        height = srcHeight,
+                        compressedBytes = targetFile.length()
+                    )
+                )
+            }
+
+            // EXIF rotation/flip or HEIF/AVIF normalization at full native resolution without downscaling
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = 1
+                inScaled = false
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inDither = false
+            }
             val decoded = BitmapFactory.decodeFile(tmpDownload.absolutePath, decodeOpts)
                 ?: return@withContext Result.failure(
                     IllegalStateException("Unsupported or corrupted image format.")
                 )
 
-            var finalBitmap = decoded
+            val finalBitmap = applyExifOrientation(decoded, exifOrientation)
             try {
-                finalBitmap = applyExifOrientation(finalBitmap, exifOrientation)
-                // Exact downscale pass if still larger than bounded target
-                if (finalBitmap.width > reqMaxWidth || finalBitmap.height > reqMaxHeight) {
-                    val scale = min(
-                        reqMaxWidth.toFloat() / finalBitmap.width.toFloat(),
-                        reqMaxHeight.toFloat() / finalBitmap.height.toFloat()
-                    )
-                    val dstW = max(1, (finalBitmap.width * scale).roundToInt())
-                    val dstH = max(1, (finalBitmap.height * scale).roundToInt())
-                    val scaled = Bitmap.createScaledBitmap(finalBitmap, dstW, dstH, true)
-                    if (scaled !== finalBitmap) {
-                        finalBitmap.recycle()
-                        finalBitmap = scaled
-                    }
-                }
-
-                // Atomic compressed JPEG write
                 FileOutputStream(tmpOutput).use { out ->
-                    val ok = finalBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                    val ok = finalBitmap.compress(Bitmap.CompressFormat.PNG, LOSSLESS_PNG_QUALITY, out)
                     if (!ok) {
                         return@withContext Result.failure(
-                            IllegalStateException("Failed to optimize image.")
+                            IllegalStateException("Failed to save image.")
                         )
                     }
                     out.flush()
@@ -1043,7 +1010,7 @@ object ProfileImageOptimizer {
     }
 
     /**
-     * Silently optimizes a synced remote URL into the local cache if not already cached.
+     * Silently caches a synced remote URL locally at full quality if not already cached.
      */
     suspend fun ensureCachedInBackground(
         context: Context,
@@ -1055,25 +1022,14 @@ object ProfileImageOptimizer {
         return validateAndOptimizeImage(context, clean, isBackground).getOrNull()?.localFile
     }
 
-    private fun calculatePowerOfTwoSampleSize(
-        srcWidth: Int,
-        srcHeight: Int,
-        maxWidth: Int,
-        maxHeight: Int
-    ): Int {
-        var inSampleSize = 1
-        // Keep at least 1x target so Bitmap.createScaledBitmap produces crisp filtered edges
-        while ((srcWidth / (inSampleSize * 2)) >= maxWidth ||
-            (srcHeight / (inSampleSize * 2)) >= maxHeight
-        ) {
-            inSampleSize *= 2
-        }
-        return max(1, inSampleSize)
-    }
-
     private fun pruneCache(dir: File) {
         runCatching {
-            val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".jpg") } ?: return
+            val legacyFiles = dir.listFiles { f -> f.isFile && f.name.endsWith(".jpg") }
+            legacyFiles?.forEach { it.delete() }
+
+            val files = dir.listFiles { f ->
+                f.isFile && (f.name.endsWith(".img") || f.name.endsWith(".png"))
+            } ?: return
             if (files.size <= MAX_CACHED_FILES) return
             files.sortedByDescending { it.lastModified() }
                 .drop(MAX_CACHED_FILES)

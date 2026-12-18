@@ -235,3 +235,88 @@ object SceneSavePolicy {
         )
     }
 }
+
+class SavedSceneLookup private constructor(
+    private val savedIdsLower: Set<String>,
+    private val manualLinksByLowerTitle: Map<String, List<LinkEntity>>,
+    private val manualSignatures: Set<String>
+) {
+    fun isSceneIdSaved(sceneId: String?): Boolean {
+        val cleanId = sceneId?.trim()?.lowercase(java.util.Locale.US).orEmpty()
+        if (cleanId.isEmpty()) return false
+        return savedIdsLower.contains(cleanId)
+    }
+
+    fun isSaved(scene: StashScene?): Boolean {
+        if (scene == null) return false
+        if (isSceneIdSaved(scene.id)) return true
+        if (manualLinksByLowerTitle.isEmpty()) return false
+        val sTitle = scene.title.trim().lowercase(java.util.Locale.US)
+        if (sTitle.isEmpty()) return false
+        val candidates = manualLinksByLowerTitle[sTitle] ?: return false
+        val sceneDateMillis = StashDbApiService.parseDateToMillis(scene.date)
+        return candidates.any { link ->
+            val isManualLink = link.stashDbId.isNullOrBlank()
+            val bothDatesMatch = sceneDateMillis != null &&
+                link.assignedDate != null &&
+                link.assignedDate == sceneDateMillis
+            (isManualLink && (sceneDateMillis == null || link.assignedDate == null || bothDatesMatch)) ||
+                bothDatesMatch
+        }
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SavedSceneLookup) return false
+        return savedIdsLower == other.savedIdsLower &&
+            manualSignatures == other.manualSignatures
+    }
+
+    override fun hashCode(): Int {
+        var result = savedIdsLower.hashCode()
+        result = 31 * result + manualSignatures.hashCode()
+        return result
+    }
+
+    companion object {
+        val EMPTY = SavedSceneLookup(
+            savedIdsLower = emptySet(),
+            manualLinksByLowerTitle = emptyMap(),
+            manualSignatures = emptySet()
+        )
+
+        fun from(
+            links: List<LinkEntity>,
+            savedCatalogScenes: List<StashScene>
+        ): SavedSceneLookup {
+            if (links.isEmpty() && savedCatalogScenes.isEmpty()) return EMPTY
+            val idsLower = HashSet<String>(links.size * 2 + savedCatalogScenes.size)
+            for (saved in savedCatalogScenes) {
+                val sId = saved.id.trim().lowercase(java.util.Locale.US)
+                if (sId.isNotEmpty()) idsLower.add(sId)
+            }
+            var titleMap: HashMap<String, MutableList<LinkEntity>>? = null
+            var signatures: HashSet<String>? = null
+            for (link in links) {
+                val lId = link.id.trim().lowercase(java.util.Locale.US)
+                if (lId.isNotEmpty()) idsLower.add(lId)
+                val stashId = link.stashDbId?.trim()?.lowercase(java.util.Locale.US).orEmpty()
+                if (stashId.isNotEmpty()) idsLower.add(stashId)
+                val t = link.title.trim().lowercase(java.util.Locale.US)
+                if (t.isNotEmpty() && (link.stashDbId.isNullOrBlank() || link.assignedDate != null)) {
+                    val map = titleMap ?: HashMap<String, MutableList<LinkEntity>>().also { titleMap = it }
+                    map.getOrPut(t) { mutableListOf() }.add(link)
+                    val sig = "$t|${link.stashDbId.isNullOrBlank()}|${link.assignedDate}"
+                    val sigSet = signatures ?: HashSet<String>().also { signatures = it }
+                    sigSet.add(sig)
+                }
+            }
+            return SavedSceneLookup(
+                savedIdsLower = idsLower,
+                manualLinksByLowerTitle = titleMap ?: emptyMap(),
+                manualSignatures = signatures ?: emptySet()
+            )
+        }
+    }
+}
+
