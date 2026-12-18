@@ -111,6 +111,11 @@ internal fun StudiosManagementPageContent(
                 modifier = Modifier.padding(top = topPadding, bottom = 96.dp)
             )
         } else {
+            val lastScrollBySort = remember { mutableMapOf<ManagementSortOption, Pair<Int, Int>>() }
+            LaunchedEffect(sortOption, listState) {
+                snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+                    .collect { pos -> lastScrollBySort[sortOption] = pos }
+            }
             AnimatedContent(
                 targetState = sortOption,
                 transitionSpec = {
@@ -150,7 +155,14 @@ internal fun StudiosManagementPageContent(
                 val renderedListState = if (renderedSort == sortOption) {
                     listState
                 } else {
-                    rememberLazyListState()
+                    val snapshot = remember(renderedSort) {
+                        lastScrollBySort[renderedSort]
+                            ?: (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)
+                    }
+                    rememberLazyListState(
+                        initialFirstVisibleItemIndex = snapshot.first,
+                        initialFirstVisibleItemScrollOffset = snapshot.second
+                    )
                 }
                 val sectionTitle = remember(renderedStudios.size, searchQuery) {
                     if (searchQuery.isNotBlank()) {

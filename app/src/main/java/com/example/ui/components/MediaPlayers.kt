@@ -952,12 +952,14 @@ fun CoreMediaPlayer(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    AppCircularLoadingIndicator(
-                        color = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.24f),
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(14.dp)
-                    )
+                    if (!isBuffering) {
+                        AppCircularLoadingIndicator(
+                            color = Color.White,
+                            trackColor = Color.White.copy(alpha = 0.24f),
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                     Text(
                         text = switchingNotice ?: "",
                         color = Color.White,

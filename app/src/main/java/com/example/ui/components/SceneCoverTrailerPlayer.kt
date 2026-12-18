@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -563,7 +562,7 @@ fun androidx.compose.foundation.layout.BoxScope.SceneCoverTrailerOverlay(
             contentAlignment = Alignment.Center
         ) {
             if (isBufferingTrailer) {
-                CircularProgressIndicator(
+                AppCircularLoadingIndicator(
                     modifier = Modifier.size(30.dp),
                     color = accent.copy(alpha = 0.92f),
                     trackColor = Color.Black.copy(alpha = 0.45f),
@@ -948,9 +947,10 @@ fun androidx.compose.foundation.layout.BoxScope.CardSwipeMutedTrailerPreview(
                 .testTag("card_swipe_trailer_loading_${scene.id}"),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(
+            AppCircularLoadingIndicator(
                 modifier = Modifier.size(13.dp),
                 color = accent,
+                trackColor = accent.copy(alpha = 0.22f),
                 strokeWidth = 1.8.dp
             )
         }

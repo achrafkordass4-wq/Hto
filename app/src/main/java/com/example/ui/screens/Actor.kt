@@ -173,6 +173,7 @@ fun ActorScreen(
     }
     var showSortMenu by remember(actorCacheKey) { mutableStateOf(false) }
     var showEditDialog by remember(actorCacheKey) { mutableStateOf(false) }
+    var showAvatarPreview by remember(actorCacheKey) { mutableStateOf(false) }
 
     LaunchedEffect(matchedActorEntity) {
         if (matchedActorEntity == null) {
@@ -1038,6 +1039,7 @@ fun ActorScreen(
                         zoom = effectiveZoom,
                         isFavorited = isFavorited,
                         onAvatarClick = { if (matchedActorEntity != null) showEditDialog = true },
+                        onAvatarLongClick = { showAvatarPreview = true },
                         onHeartClick = onToggleFavoriteActor,
                         performerLinks = visiblePerformerLinks,
                         onLinkClick = onOpenPerformerLink,
@@ -1120,6 +1122,7 @@ fun ActorScreen(
                                 zoom = effectiveZoom,
                                 isFavorited = isFavorited,
                                 onAvatarClick = { if (matchedActorEntity != null) showEditDialog = true },
+                                onAvatarLongClick = { showAvatarPreview = true },
                                 onHeartClick = onToggleFavoriteActor,
                                 performerLinks = visiblePerformerLinks,
                                 onLinkClick = onOpenPerformerLink,
@@ -1349,6 +1352,48 @@ fun ActorScreen(
             }
         )
     }
+
+    if (showAvatarPreview) {
+        val followLabel = androidx.compose.ui.res.stringResource(
+            if (isFavorited) com.example.R.string.profile_preview_action_following
+            else com.example.R.string.profile_preview_action_follow
+        )
+        val editPhotoLabel = androidx.compose.ui.res.stringResource(com.example.R.string.profile_preview_action_edit_photo)
+        val previewActions = buildList {
+            add(
+                com.example.ui.components.ProfilePreviewAction(
+                    label = followLabel,
+                    icon = AppIconRole.HEART,
+                    isActive = isFavorited,
+                    dismissOnClick = false,
+                    testTag = "actor_preview_follow_button",
+                    onClick = onToggleFavoriteActor
+                )
+            )
+            if (matchedActorEntity != null) {
+                add(
+                    com.example.ui.components.ProfilePreviewAction(
+                        label = editPhotoLabel,
+                        icon = AppIconRole.EDIT,
+                        dismissOnClick = true,
+                        testTag = "actor_preview_edit_button",
+                        onClick = { showEditDialog = true }
+                    )
+                )
+            }
+        }
+        com.example.ui.components.ProfilePicturePreviewModal(
+            displayName = effectiveDisplayName,
+            image = com.example.ui.components.ProfilePreviewImage.Actor(
+                rawUrl = effectiveAvatarUrl,
+                posX = effectivePosX,
+                posY = effectivePosY,
+                zoom = effectiveZoom
+            ),
+            actions = previewActions,
+            onDismiss = { showAvatarPreview = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1364,6 +1409,7 @@ internal fun ActorProfileHeader(
     onAvatarClick: () -> Unit,
     onHeartClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onAvatarLongClick: () -> Unit = {},
     performerLinks: List<StashPerformerLink> = emptyList(),
     onLinkClick: (StashPerformerLink) -> Unit = {}
 ) {
@@ -1388,7 +1434,13 @@ internal fun ActorProfileHeader(
                 .size(72.dp)
                 .clip(CircleShape)
                 .background(palette.surface)
-                .clickable(enabled = isFavorited, onClick = onAvatarClick)
+                .combinedClickable(
+                    onClick = { if (isFavorited) onAvatarClick() },
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onAvatarLongClick()
+                    }
+                )
                 .testTag("actor_profile_avatar"),
             contentAlignment = Alignment.Center
         ) {

@@ -815,6 +815,7 @@ fun StashSceneDetailsScreen(
 
                     val photosetItems = if (isPornhubScene) emptyList() else photosetResult?.items.orEmpty()
                     SceneDetailsPhotosetSection(
+                        viewModel = viewModel,
                         currentScene = currentScene,
                         photosetItems = photosetItems,
                         isPornhubScene = isPornhubScene,

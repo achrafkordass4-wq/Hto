@@ -1042,58 +1042,35 @@ fun MainAppShell(viewModel: MainViewModel) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(DialogScrim)
+                                        .background(Color.Black.copy(alpha = 0.72f))
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null
                                         ) {},
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Card(
+                                    AppCircularLoadingIndicator(
+                                        color = Color.White,
+                                        trackColor = Color.White.copy(alpha = 0.22f),
+                                        strokeWidth = 3.dp,
                                         modifier = Modifier
-                                            .widthIn(max = 320.dp)
-                                            .padding(20.dp),
-                                        shape = RoundedCornerShape(20.dp),
-                                        colors = CardDefaults.cardColors(containerColor = palette.cardBg)
+                                            .size(46.dp)
+                                            .align(Alignment.Center)
+                                    )
+                                    TextButton(
+                                        onClick = { viewModel.cancelVideoResolution() },
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .navigationBarsPadding()
+                                            .padding(bottom = 28.dp)
+                                            .testTag("cancel_video_resolution_button")
                                     ) {
-                                        Column(
-                                            modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 14.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                                        ) {
-                                            Image(
-                                                painter = painterResource(id = R.drawable.ic_app_icon_full),
-                                                contentDescription = "App Icon",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(54.dp)
-                                                    .clip(CircleShape)
-                                            )
-                                            AppCircularLoadingIndicator(
-                                                color = accent,
-                                                trackColor = accent.copy(alpha = 0.16f),
-                                                strokeWidth = 3.dp,
-                                                modifier = Modifier.size(32.dp)
-                                            )
-                                            Text(
-                                                text = statusText,
-                                                color = palette.textSecondary,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Normal,
-                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                            )
-                                            TextButton(
-                                                onClick = { viewModel.cancelVideoResolution() },
-                                                modifier = Modifier.testTag("cancel_video_resolution_button")
-                                            ) {
-                                                Text(
-                                                    text = "Cancel",
-                                                    color = accent,
-                                                    fontSize = 13.5.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
-                                        }
+                                        Text(
+                                            text = "Cancel",
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                 }
                             }

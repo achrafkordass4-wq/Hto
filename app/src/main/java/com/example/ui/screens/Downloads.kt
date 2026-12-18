@@ -518,11 +518,28 @@ fun DownloadsScreen(
     val hasActiveOrQueued = activeCount > 0 || queuedCount > 0
     val hasQueueToggleControl = hasActiveOrQueued || pausedCount > 0
 
+    val downloadsListItemCount = remember(
+        groupByStatus,
+        activeAndQueueItems.size,
+        completedItems.size,
+        visibleDownloads.size
+    ) {
+        if (visibleDownloads.isEmpty()) {
+            0
+        } else if (groupByStatus) {
+            val activeHeader = if (activeAndQueueItems.isNotEmpty()) 1 else 0
+            val completedHeader = if (completedItems.isNotEmpty()) 1 else 0
+            val spacer = if (activeAndQueueItems.isNotEmpty() && completedItems.isNotEmpty()) 1 else 0
+            activeAndQueueItems.size + completedItems.size + activeHeader + completedHeader + spacer
+        } else {
+            visibleDownloads.size + 1
+        }
+    }
     val scrollKey = "downloads_main_list"
     val listState = com.example.ui.components.rememberRestorableLazyListState(
         scrollKey = scrollKey,
         viewModel = viewModel,
-        itemCount = visibleDownloads.size,
+        itemCount = downloadsListItemCount,
         isSearchActive = searchQuery.isNotBlank(),
         resetKey = currentSort
     )

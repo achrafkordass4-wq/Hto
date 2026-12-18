@@ -42,7 +42,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -199,15 +198,6 @@ fun HistoryScreen(
         }
     }
 
-    val scrollKey = "history_scenes_list"
-    val listState = rememberRestorableLazyListState(
-        scrollKey = scrollKey,
-        viewModel = viewModel,
-        itemCount = searchFilteredScenes.size,
-        isSearchActive = searchQuery.isNotBlank(),
-        resetKey = currentSort
-    )
-
     com.example.ui.components.SafeScreenBackHandler {
         com.example.ui.components.handleScreenBack(
             isSearchExpanded = isSearchExpanded,
@@ -220,12 +210,6 @@ fun HistoryScreen(
             clearSearchOnHeaderBack = false,
             onExitScreen = onBack
         )
-    }
-
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) {
-            focusManager.clearFocus()
-        }
     }
 
     val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -350,8 +334,22 @@ fun HistoryScreen(
                         onResetSort = { currentSort = HistorySceneSortOption.RECENTLY_WATCHED }
                     )
                 } else {
+                    val modeScrollKey = remember(activeSortMode) {
+                        "history_scenes_list_${activeSortMode.name}"
+                    }
+                    val modeListState = rememberRestorableLazyListState(
+                        scrollKey = modeScrollKey,
+                        viewModel = viewModel,
+                        itemCount = modeScenes.size + 1,
+                        isSearchActive = searchQuery.isNotBlank()
+                    )
+                    LaunchedEffect(modeListState.isScrollInProgress) {
+                        if (modeListState.isScrollInProgress) {
+                            focusManager.clearFocus()
+                        }
+                    }
                     LazyColumn(
-                        state = listState,
+                        state = modeListState,
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("history_scenes_list"),
@@ -1249,7 +1247,7 @@ private fun HistorySceneListRow(
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                             modifier = Modifier
                                 .padding(top = 2.dp)
                                 .testTag("history_item_duration_${scene.id}")

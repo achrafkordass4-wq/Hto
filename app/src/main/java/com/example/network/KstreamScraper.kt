@@ -176,8 +176,33 @@ object kstreamScraper {
     private val JSON_DATE_REGEX = Regex(""""(?:uploadDate|datePublished)"\s*:\s*"([0-9]{4}-[0-9]{2}-[0-9]{2})""")
     private val GENERIC_ISO_DATE_REGEX = Regex("""\b(20[12][0-9]-[01][0-9]-[0-3][0-9])\b""")
     private val GALLERY_SHOT_REGEX = Regex(
-        """https?://[^\s"'<>]+?(?:gallery-ep-[0-9]+-[0-9]+|backdrop|/uploads/[^\s"'<>]+?/\d+)[^\s"'<>]*?\.(?:webp|jpg|png)"""
+        """https?://[^\s"'<>]+?gallery-ep-([0-9]+)-[0-9]+[^\s"'<>]*?\.(?:webp|jpg|jpeg|png|avif)""",
+        RegexOption.IGNORE_CASE
     )
+    private val HENTAI_IMAGE_SLUG_REGEX = Regex(
+        """/images/hentai/([^/?#"'\s]+)/""",
+        RegexOption.IGNORE_CASE
+    )
+    private val GALLERY_EP_KEY_REGEX = Regex(
+        """(gallery-ep-(\d+)-\d+)(?:-thumbnail)?\.(?:webp|jpg|jpeg|png|avif)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val VALID_GALLERY_EXT_REGEX = Regex(
+        """\.(?:webp|jpg|jpeg|png|avif)$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val EXCLUDED_GALLERY_URL_SUBSTRINGS = listOf(
+        "cover-ep-", "/poster", "poster-", "/avatar", "/logo",
+        "/banner", "/ads/", "favicon", "sprite", "placeholder", "/icons/"
+    )
+    private val EXCLUDED_GALLERY_FILENAME_REGEX = Regex(
+        """(?:^|[-_])(?:logo|avatar|banner|poster|favicon|sprite|placeholder|watermark)(?:$|[-_.])""",
+        RegexOption.IGNORE_CASE
+    )
+    private const val EXCLUDED_GALLERY_PARENT_SELECTOR =
+        "nav, header, footer, aside, .related, #related, .episodes, .episode-list, " +
+            ".recommendations, .sidebar, [class*='related'], [class*='recommend'], " +
+            "[class*='sidebar'], [class*='episode-card'], [id*='related'], [id*='sidebar']"
 
     @Volatile
     private var hstreamCooldownUntilMs: Long = 0L
@@ -2302,44 +2327,14 @@ object kstreamScraper {
                 // 5. Description
                 val description = extractDescriptionFromDoc(doc).ifEmpty { "No description available." }
 
-                // 6. Gallery (Pair full-res anchor href with thumbnail img when exposed; never pollute with vertical cover)
-                val gallery = mutableListOf<String>()
-                val galleryThumbnails = mutableListOf<String>()
-                fun resolveRawUrl(raw: String?): String {
-                    val trimmed = raw?.trim().orEmpty()
-                    if (trimmed.isEmpty() || trimmed.startsWith("data:")) return ""
-                    return if (trimmed.startsWith("http")) trimmed else "$baseHost${if (trimmed.startsWith("/")) "" else "/"}$trimmed"
-                }
-                fun addGalleryPair(full: String, thumb: String) {
-                    if (full.isEmpty() || full.contains("cover-ep-", ignoreCase = true) || full in gallery) return
-                    gallery.add(full)
-                    galleryThumbnails.add(thumb.ifEmpty { full })
-                }
-
-                for (anchor in doc.select("a[data-gallery='episode-gallery'], div.galeria a[href]")) {
-                    val href = resolveRawUrl(anchor.attr("href"))
-                    val img = anchor.selectFirst("img")
-                    val thumb = resolveRawUrl(img?.attr("data-src")?.ifBlank { img.attr("src") })
-                    addGalleryPair(full = href.ifEmpty { thumb }, thumb = thumb)
-                }
-                for (el in doc.select("img[src*='gallery-ep-'], img[data-src*='gallery-ep-'], div.g-item img")) {
-                    val src = resolveRawUrl(el.attr("data-src").ifBlank { el.attr("src") })
-                    if (src !in gallery && src !in galleryThumbnails) {
-                        addGalleryPair(full = src, thumb = src)
-                    }
-                }
-                if (gallery.isEmpty()) {
-                    for (m in GALLERY_SHOT_REGEX.findAll(html)) {
-                        val src = m.value.replace("\\/", "/").trim()
-                        addGalleryPair(full = src, thumb = src)
-                    }
-                }
-                if (gallery.isEmpty()) {
-                    val fullOg = resolveRawUrl(doc.selectFirst("meta[property='og:image']")?.attr("content"))
-                    if (fullOg.isNotEmpty() && fullOg != poster) {
-                        addGalleryPair(full = fullOg, thumb = fullOg)
-                    }
-                }
+                // 6. Gallery (strictly scoped to this episode's own gallery anchors, episode number, and series slug)
+                val (gallery, galleryThumbnails) = extractEpisodeGalleryFromDoc(
+                    doc = doc,
+                    html = html,
+                    baseHost = baseHost,
+                    poster = poster,
+                    epNum = epNum
+                )
 
                 val parsedMeta = parseHstreamEpisodeMetadata(doc, html, cleanTitle)
 
@@ -2464,5 +2459,196 @@ object kstreamScraper {
         } else {
             "${seriesKey}_ep_${episodeNumber.coerceAtLeast(1)}"
         }
+    }
+
+    internal fun extractEpisodeGalleryFromDoc(
+        doc: org.jsoup.nodes.Document,
+        html: String,
+        baseHost: String,
+        poster: String,
+        epNum: Int
+    ): Pair<List<String>, List<String>> {
+        val host = baseHost.trimEnd('/')
+        val thumbnailSuffixRegex = Regex("""-thumbnail(?=\.(?:webp|jpg|jpeg|png|avif)$)""", RegexOption.IGNORE_CASE)
+        val httpPrefixRegex = Regex("""^http://""", RegexOption.IGNORE_CASE)
+
+        fun resolveGalleryUrl(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("data:", ignoreCase = true)) return ""
+            return when {
+                trimmed.startsWith("http://", ignoreCase = true) ||
+                    trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+                trimmed.startsWith("//") -> "https:$trimmed"
+                trimmed.startsWith("/") -> "$host$trimmed"
+                else -> "$host/${trimmed.trimStart('/')}"
+            }
+        }
+
+        fun normalizeForCompare(url: String): String =
+            url.trim()
+                .substringBefore("?")
+                .substringBefore("#")
+                .replace(httpPrefixRegex, "https://")
+                .lowercase()
+
+        fun extractSlug(url: String): String? =
+            HENTAI_IMAGE_SLUG_REGEX.find(url)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.lowercase()
+                ?.takeIf { it.isNotBlank() }
+
+        fun isThumbnailUrl(url: String): Boolean =
+            url.substringBefore("?")
+                .substringBefore("#")
+                .contains("-thumbnail.", ignoreCase = true)
+
+        fun canonicalKey(url: String): String {
+            val clean = normalizeForCompare(url)
+            val epMatch = GALLERY_EP_KEY_REGEX.find(clean)
+            if (epMatch != null) {
+                val slug = extractSlug(clean).orEmpty()
+                return "$slug/${epMatch.groupValues[1].lowercase()}"
+            }
+            return clean.replace(thumbnailSuffixRegex, "")
+        }
+
+        val normalizedPoster = if (poster.isNotBlank()) normalizeForCompare(poster) else ""
+        val officialAnchors = doc.select("a[data-gallery='episode-gallery']")
+            .filter { it.closest(EXCLUDED_GALLERY_PARENT_SELECTOR) == null }
+
+        val expectedSlug = extractSlug(poster)
+            ?: officialAnchors
+                .mapNotNull { anchor ->
+                    val href = resolveGalleryUrl(anchor.attr("href"))
+                    val slug = extractSlug(href) ?: return@mapNotNull null
+                    val epMatch = GALLERY_EP_KEY_REGEX.find(href.substringBefore("?").substringBefore("#"))
+                    val matchedEp = epMatch?.groupValues?.getOrNull(2)?.toIntOrNull()
+                    if (epNum > 0 && matchedEp != null && matchedEp != epNum) null else slug
+                }
+                .groupingBy { it }
+                .eachCount()
+                .maxByOrNull { it.value }
+                ?.key
+
+        fun isValidGalleryUrl(
+            url: String,
+            requireEpMatchIfPresent: Boolean = true,
+            requireExplicitEpMatch: Boolean = false
+        ): Boolean {
+            if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+                return false
+            }
+            val cleanPath = url.substringBefore("?").substringBefore("#").lowercase()
+            if (!VALID_GALLERY_EXT_REGEX.containsMatchIn(cleanPath)) return false
+            if (EXCLUDED_GALLERY_URL_SUBSTRINGS.any { cleanPath.contains(it) }) return false
+            val fileName = cleanPath.substringAfterLast('/')
+            if (EXCLUDED_GALLERY_FILENAME_REGEX.containsMatchIn(fileName)) return false
+            if (normalizedPoster.isNotEmpty() && normalizeForCompare(url) == normalizedPoster) return false
+
+            if (expectedSlug != null) {
+                val urlSlug = extractSlug(url)
+                if (urlSlug != null && urlSlug != expectedSlug) return false
+            }
+
+            val epMatch = GALLERY_EP_KEY_REGEX.find(cleanPath)
+            if (epMatch != null) {
+                val matchedEp = epMatch.groupValues[2].toIntOrNull()
+                if (epNum > 0 && requireEpMatchIfPresent && matchedEp != epNum) return false
+            } else if (requireExplicitEpMatch) {
+                return false
+            }
+            return true
+        }
+
+        val entries = LinkedHashMap<String, Pair<String, String>>()
+
+        fun addCandidate(rawFull: String, rawThumb: String = "", requireExplicitEpMatch: Boolean = false) {
+            val full = resolveGalleryUrl(rawFull)
+            if (full.isEmpty() || !isValidGalleryUrl(full, requireExplicitEpMatch = requireExplicitEpMatch)) return
+            val thumbCandidate = resolveGalleryUrl(rawThumb)
+            val validThumb = if (thumbCandidate.isNotEmpty() && isValidGalleryUrl(thumbCandidate, requireEpMatchIfPresent = true)) {
+                thumbCandidate
+            } else {
+                full
+            }
+            val key = canonicalKey(full)
+            val existing = entries[key]
+            if (existing == null) {
+                entries[key] = full to validThumb
+            } else {
+                val (prevFull, prevThumb) = existing
+                val isUpgradingFromThumb = isThumbnailUrl(prevFull) && !isThumbnailUrl(full)
+                val upgradedFull = if (isUpgradingFromThumb) full else prevFull
+                val upgradedThumb = when {
+                    isUpgradingFromThumb && !isThumbnailUrl(validThumb) -> prevFull
+                    prevThumb == prevFull && validThumb != upgradedFull -> validThumb
+                    else -> prevThumb
+                }
+                entries[key] = upgradedFull to upgradedThumb
+            }
+        }
+
+        // Phase 1: Official episode gallery anchors (strictly authoritative when present)
+        for (a in officialAnchors) {
+            val img = a.selectFirst("img")
+            val thumb = img?.attr("data-src")?.ifBlank { img.attr("src") }.orEmpty()
+            val href = a.attr("href").ifBlank { thumb }
+            addCandidate(rawFull = href, rawThumb = thumb)
+        }
+
+        // Phase 2: Dedicated .galeria container anchors (only if Phase 1 yielded nothing)
+        if (entries.isEmpty()) {
+            for (a in doc.select("div.galeria a[href]")) {
+                if (a.closest(EXCLUDED_GALLERY_PARENT_SELECTOR) != null) continue
+                val img = a.selectFirst("img")
+                val thumb = img?.attr("data-src")?.ifBlank { img.attr("src") }.orEmpty()
+                addCandidate(rawFull = a.attr("href"), rawThumb = thumb)
+            }
+        }
+
+        // Phase 3: Explicit gallery-ep-N img tags and div.g-item imgs (only if Phases 1-2 yielded nothing)
+        if (entries.isEmpty()) {
+            for (img in doc.select("img[src*='gallery-ep-'], img[data-src*='gallery-ep-']")) {
+                if (img.closest(EXCLUDED_GALLERY_PARENT_SELECTOR) != null) continue
+                val imgSrc = img.attr("data-src").ifBlank { img.attr("src") }
+                val parentHref = img.parent()?.takeIf { it.tagName().equals("a", ignoreCase = true) }?.attr("href").orEmpty()
+                val full = parentHref.ifBlank { imgSrc }
+                addCandidate(rawFull = full, rawThumb = imgSrc, requireExplicitEpMatch = true)
+            }
+            for (img in doc.select("div.g-item img")) {
+                if (img.closest(EXCLUDED_GALLERY_PARENT_SELECTOR) != null) continue
+                val imgSrc = img.attr("data-src").ifBlank { img.attr("src") }
+                val parentHref = img.parent()?.takeIf { it.tagName().equals("a", ignoreCase = true) }?.attr("href").orEmpty()
+                val full = parentHref.ifBlank { imgSrc }
+                addCandidate(rawFull = full, rawThumb = imgSrc)
+            }
+        }
+
+        // Phase 4: Raw HTML regex fallback requiring strict epNum + series slug match
+        if (entries.isEmpty()) {
+            for (match in GALLERY_SHOT_REGEX.findAll(html)) {
+                val matchedEp = match.groupValues[1].toIntOrNull()
+                if (epNum > 0 && matchedEp != epNum) continue
+                val url = match.value
+                addCandidate(rawFull = url, rawThumb = url, requireExplicitEpMatch = true)
+            }
+        }
+
+        // Phase 5: og:image last resort (only if valid and distinct from poster)
+        if (entries.isEmpty()) {
+            val ogImage = doc.select("meta[property='og:image']").attr("content").trim()
+            if (ogImage.isNotEmpty()) {
+                addCandidate(rawFull = ogImage, rawThumb = ogImage)
+            }
+        }
+
+        val galleryList = ArrayList<String>(entries.size)
+        val thumbList = ArrayList<String>(entries.size)
+        for ((full, thumb) in entries.values) {
+            galleryList.add(full)
+            thumbList.add(thumb.ifEmpty { full })
+        }
+        return galleryList to thumbList
     }
 }

@@ -151,4 +151,11 @@
     <string name="tag_screen_clear_filter">Clear Filter</string>
     <string name="tag_screen_retry">Retry</string>
     <string name="actor_profile_links_label">Links</string>
+    <string name="profile_preview_cropped_label">Cropped</string>
+    <string name="profile_preview_action_follow">Follow</string>
+    <string name="profile_preview_action_following">Following</string>
+    <string name="profile_preview_action_profile">Profile</string>
+    <string name="profile_preview_action_edit_photo">Edit Photo</string>
+    <string name="profile_preview_action_logo_color">Logo Color</string>
+    <string name="profile_preview_action_edit">Edit</string>
 </resources>

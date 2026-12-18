@@ -338,5 +338,148 @@ class KanimePlaybackAndEpisodesTest {
         assertEquals(listOf("distinct-show-1", "second-show-1"), related.map { it.id })
         assertEquals("Distinct Show", related[0].title)
     }
+
+    @Test
+    fun extractEpisodeGalleryFromDoc_filtersWrongEpisodeWrongSlugPostersDuplicatesAndContainers() {
+        val html = """
+            <html>
+              <body>
+                <div class="gallery">
+                  <a data-gallery="episode-gallery" href="https://hstream.moe/images/hentai/target-show/gallery-ep-1-1.webp">
+                    <img data-src="https://hstream.moe/images/hentai/target-show/gallery-ep-1-1-thumbnail.webp" />
+                  </a>
+                  <a data-gallery="episode-gallery" href="https://hstream.moe/images/hentai/target-show/gallery-ep-1-1-thumbnail.webp">
+                    <img src="https://hstream.moe/images/hentai/target-show/gallery-ep-1-1-thumbnail.webp" />
+                  </a>
+                  <a data-gallery="episode-gallery" href="https://hstream.moe/images/hentai/target-show/gallery-ep-1-2.webp?v=123">
+                    <img src="https://hstream.moe/images/hentai/target-show/gallery-ep-1-2-thumbnail.webp" />
+                  </a>
+                  <!-- Wrong episode -->
+                  <a data-gallery="episode-gallery" href="https://hstream.moe/images/hentai/target-show/gallery-ep-2-1.webp">
+                    <img src="https://hstream.moe/images/hentai/target-show/gallery-ep-2-1-thumbnail.webp" />
+                  </a>
+                  <!-- Wrong series slug -->
+                  <a data-gallery="episode-gallery" href="https://hstream.moe/images/hentai/other-show/gallery-ep-1-1.webp">
+                    <img src="https://hstream.moe/images/hentai/other-show/gallery-ep-1-1-thumbnail.webp" />
+                  </a>
+                  <!-- Cover / poster duplicate -->
+                  <a data-gallery="episode-gallery" href="https://hstream.moe/images/hentai/target-show/cover-ep-1.webp">
+                    <img src="https://hstream.moe/images/hentai/target-show/cover-ep-1.webp" />
+                  </a>
+                </div>
+                <!-- Inside excluded related/sidebar container -->
+                <div class="related-shows">
+                  <a data-gallery="episode-gallery" href="https://hstream.moe/images/hentai/target-show/gallery-ep-1-9.webp">
+                    <img src="https://hstream.moe/images/hentai/target-show/gallery-ep-1-9-thumbnail.webp" />
+                  </a>
+                </div>
+                <!-- Stray img tag outside official anchors must NOT leak in -->
+                <img src="https://hstream.moe/images/hentai/target-show/gallery-ep-1-99.webp" />
+                <script>
+                  var ad = "https://cdn.example/uploads/2026/01/999.webp";
+                  var backdrop = "https://hstream.moe/images/hentai/target-show/gallery-ep-1-88.webp";
+                </script>
+              </body>
+            </html>
+        """.trimIndent()
+        val doc = Jsoup.parse(html, "https://hstream.moe/hentai/target-show-1")
+
+        val (gallery, thumbs) = kstreamScraper.extractEpisodeGalleryFromDoc(
+            doc = doc,
+            html = html,
+            baseHost = "https://hstream.moe",
+            poster = "https://hstream.moe/images/hentai/target-show/cover-ep-1.webp",
+            epNum = 1
+        )
+
+        assertEquals(
+            listOf(
+                "https://hstream.moe/images/hentai/target-show/gallery-ep-1-1.webp",
+                "https://hstream.moe/images/hentai/target-show/gallery-ep-1-2.webp?v=123"
+            ),
+            gallery
+        )
+        assertEquals(
+            listOf(
+                "https://hstream.moe/images/hentai/target-show/gallery-ep-1-1-thumbnail.webp",
+                "https://hstream.moe/images/hentai/target-show/gallery-ep-1-2-thumbnail.webp"
+            ),
+            thumbs
+        )
+    }
+
+    @Test
+    fun extractEpisodeGalleryFromDoc_htmlFallbackRequiresMatchingEpisodeAndSlugAndIgnoresUploadsNoise() {
+        val html = """
+            <html>
+              <head>
+                <meta property="og:image" content="https://hstream.moe/images/hentai/target-show/cover-ep-3.webp" />
+              </head>
+              <body>
+                <script>
+                  var shots = [
+                    "https://hstream.moe/images/hentai/target-show/gallery-ep-3-1-thumbnail.webp",
+                    "https://hstream.moe/images/hentai/target-show/gallery-ep-3-1.webp",
+                    "https://hstream.moe/images/hentai/target-show/gallery-ep-2-1.webp",
+                    "https://hstream.moe/images/hentai/other-show/gallery-ep-3-2.webp",
+                    "https://example.com/uploads/2026/05/12345.webp"
+                  ];
+                </script>
+              </body>
+            </html>
+        """.trimIndent()
+        val doc = Jsoup.parse(html, "https://hstream.moe/hentai/target-show-3")
+
+        val (gallery, thumbs) = kstreamScraper.extractEpisodeGalleryFromDoc(
+            doc = doc,
+            html = html,
+            baseHost = "https://hstream.moe",
+            poster = "https://hstream.moe/images/hentai/target-show/cover-ep-3.webp",
+            epNum = 3
+        )
+
+        assertEquals(
+            listOf("https://hstream.moe/images/hentai/target-show/gallery-ep-3-1.webp"),
+            gallery
+        )
+        assertEquals(
+            listOf("https://hstream.moe/images/hentai/target-show/gallery-ep-3-1-thumbnail.webp"),
+            thumbs
+        )
+    }
+
+    @Test
+    fun extractEpisodeGalleryFromDoc_galeriaFallbackSkipsSidebarAndLogoImages() {
+        val html = """
+            <html>
+              <body>
+                <div class="galeria">
+                  <a href="https://example.org/img/ep1-shot1.jpg">
+                    <img src="https://example.org/img/ep1-shot1-thumb.jpg" />
+                  </a>
+                  <a href="https://example.org/assets/site-logo.png">Logo</a>
+                  <a href="https://example.org/img/poster.jpg">Poster</a>
+                </div>
+                <aside class="sidebar">
+                  <div class="galeria">
+                    <a href="https://example.org/img/sidebar-promo.jpg">Promo</a>
+                  </div>
+                </aside>
+              </body>
+            </html>
+        """.trimIndent()
+        val doc = Jsoup.parse(html, "https://example.org/episode-1")
+
+        val (gallery, thumbs) = kstreamScraper.extractEpisodeGalleryFromDoc(
+            doc = doc,
+            html = html,
+            baseHost = "https://example.org",
+            poster = "https://example.org/img/poster.jpg",
+            epNum = 1
+        )
+
+        assertEquals(listOf("https://example.org/img/ep1-shot1.jpg"), gallery)
+        assertEquals(listOf("https://example.org/img/ep1-shot1-thumb.jpg"), thumbs)
+    }
 }
 

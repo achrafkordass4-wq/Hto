@@ -141,6 +141,11 @@ internal fun ActorsManagementPageContent(
             )
         } else {
             val activeSortKey = sortOption to javOnly
+            val lastScrollBySort = remember { mutableMapOf<Pair<ManagementSortOption, Boolean>, Pair<Int, Int>>() }
+            LaunchedEffect(activeSortKey, listState) {
+                snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+                    .collect { pos -> lastScrollBySort[activeSortKey] = pos }
+            }
             AnimatedContent(
                 targetState = activeSortKey,
                 transitionSpec = {
@@ -183,7 +188,14 @@ internal fun ActorsManagementPageContent(
                 val renderedListState = if (renderedSort == sortOption && renderedJavOnly == javOnly) {
                     listState
                 } else {
-                    rememberLazyListState()
+                    val snapshot = remember(renderedSort, renderedJavOnly) {
+                        lastScrollBySort[renderedSort to renderedJavOnly]
+                            ?: (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)
+                    }
+                    rememberLazyListState(
+                        initialFirstVisibleItemIndex = snapshot.first,
+                        initialFirstVisibleItemScrollOffset = snapshot.second
+                    )
                 }
                 val sectionTitle = remember(renderedActors.size, searchQuery, renderedJavOnly) {
                     when {

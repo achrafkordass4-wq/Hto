@@ -399,7 +399,8 @@ internal fun KanimeWatchPlayerStage(
         if (isResolving && resolvingStatus != null) {
             InlineResolutionOverlay(
                 statusText = resolvingStatus,
-                onStopClick = onCancelResolution
+                onStopClick = onCancelResolution,
+                backgroundColor = Color.Black
             )
         } else if (resolutionError != null) {
             val dismissInteraction = remember { MutableInteractionSource() }

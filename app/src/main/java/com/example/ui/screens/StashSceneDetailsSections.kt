@@ -556,6 +556,7 @@ internal fun SceneDetailsHeroSection(
             com.example.ui.components.InlineResolutionOverlay(
                 statusText = resolvingStatus.orEmpty(),
                 onStopClick = { viewModel.cancelVideoResolution() },
+                backgroundColor = Color.Black,
                 modifier = Modifier.zIndex(20f),
                 stopButtonTestTag = "scene_details_stop_extraction_button"
             )
@@ -847,6 +848,7 @@ internal fun SceneDetailsDescriptionSection(
 
 @Composable
 internal fun SceneDetailsPhotosetSection(
+    viewModel: MainViewModel,
     currentScene: StashScene,
     photosetItems: List<ViperPhotosetItem>,
     isPornhubScene: Boolean,
@@ -926,7 +928,13 @@ internal fun SceneDetailsPhotosetSection(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            val photosetRowState = com.example.ui.components.rememberRestorableLazyListState(
+                scrollKey = "scene_details_photoset_${currentScene.id}",
+                viewModel = viewModel,
+                itemCount = previewThumbnails.size
+            )
             LazyRow(
+                state = photosetRowState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("scene_details_photoset_row"),
@@ -1004,6 +1012,7 @@ internal fun SceneDetailsPhotosetSection(
  * Isolated Performers section collecting `allActors` locally and building a single ActorLookupIndex
  * for the entire row instead of rebuilding it for every performer card.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SceneDetailsPerformersSection(
     viewModel: MainViewModel,
@@ -1038,8 +1047,15 @@ internal fun SceneDetailsPerformersSection(
 
     val pinnedRemoteFramings = remember(currentScene.id) { HashSet<String>() }
     val loadedAvatarFramings = remember(currentScene.id) { HashSet<String>() }
+    var previewPerformerId by remember(currentScene.id) { mutableStateOf<String?>(null) }
 
+    val performersRowState = com.example.ui.components.rememberRestorableLazyListState(
+        scrollKey = "scene_details_performers_${currentScene.id}",
+        viewModel = viewModel,
+        itemCount = allPerformers.size
+    )
     LazyRow(
+        state = performersRowState,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("scene_details_performers_row"),
@@ -1111,27 +1127,38 @@ internal fun SceneDetailsPerformersSection(
                 mutableStateOf(loadedAvatarFramings.contains(framingKey))
             }
 
+            val performerHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            val openPerformerProfile: () -> Unit = {
+                if (isCurrentSceneSexMex) {
+                    val displayPerfName = savedActorMatch?.name?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: cleanedName.ifBlank { perf.name }
+                    onSelectSexMexPerformer(
+                        perf.copy(
+                            name = displayPerfName,
+                            imageUrl = avatarUrl.ifBlank { perf.imageUrl }
+                        ),
+                        displayPerfName,
+                        avatarUrl
+                    )
+                } else {
+                    viewModel.openHomeCatalogActor(currentScene, perf)
+                }
+            }
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .width(84.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable {
-                        if (isCurrentSceneSexMex) {
-                            val displayPerfName = savedActorMatch?.name?.trim()?.takeIf { it.isNotEmpty() }
-                                ?: cleanedName.ifBlank { perf.name }
-                            onSelectSexMexPerformer(
-                                perf.copy(
-                                    name = displayPerfName,
-                                    imageUrl = avatarUrl.ifBlank { perf.imageUrl }
-                                ),
-                                displayPerfName,
-                                avatarUrl
+                    .combinedClickable(
+                        onClick = openPerformerProfile,
+                        onLongClick = {
+                            performerHaptic.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
                             )
-                        } else {
-                            viewModel.openHomeCatalogActor(currentScene, perf)
+                            previewPerformerId = perf.id
                         }
-                    }
+                    )
                     .testTag("scene_performer_${perf.id}")
                     .padding(vertical = 4.dp)
             ) {
@@ -1249,6 +1276,102 @@ internal fun SceneDetailsPerformersSection(
                 )
             }
         }
+    }
+
+    val previewPerf = remember(previewPerformerId, allPerformers) {
+        previewPerformerId?.let { id -> allPerformers.firstOrNull { it.id == id } }
+    }
+    if (previewPerf != null) {
+        val cleanedName = remember(previewPerf.name) { cleanPerformerName(previewPerf.name) }
+        val savedActorMatch = remember(previewPerf.id, previewPerf.name, cleanedName, actorLookupIndex) {
+            actorLookupIndex.find(
+                id = previewPerf.id,
+                name = cleanedName.ifBlank { previewPerf.name }
+            )
+        }
+        val matchingActor = if (isCatalogueNativeAvatarScene) null else savedActorMatch
+        val isPerformerSavedInFavorites = savedActorMatch != null
+        val fallbackAvatarUrl = remember(previewPerf.id, previewPerf.imageUrl, isCatalogueNativeAvatarScene) {
+            if (isCatalogueNativeAvatarScene) {
+                viewModel.peekCatalogueNativePerformerAvatar(currentScene, previewPerf).orEmpty()
+            } else {
+                val raw = previewPerf.imageUrl?.trim().orEmpty()
+                if (raw.contains("sexmex", ignoreCase = true)) "" else raw
+            }
+        }
+        val previewFraming = remember(matchingActor, fallbackAvatarUrl) {
+            ActorPhotoFraming.resolveFraming(
+                savedActor = matchingActor,
+                fallbackImageUrl = fallbackAvatarUrl
+            )
+        }
+        val displayPerfName = savedActorMatch?.name?.trim()?.takeIf { it.isNotEmpty() }
+            ?: cleanedName.ifBlank { previewPerf.name }
+        val followLabel = androidx.compose.ui.res.stringResource(
+            if (isPerformerSavedInFavorites) R.string.profile_preview_action_following
+            else R.string.profile_preview_action_follow
+        )
+        val profileLabel = androidx.compose.ui.res.stringResource(R.string.profile_preview_action_profile)
+
+        val previewActions = buildList {
+            if (isStashDbOrJavStashScene) {
+                add(
+                    com.example.ui.components.ProfilePreviewAction(
+                        label = followLabel,
+                        icon = AppIconRole.HEART,
+                        isActive = isPerformerSavedInFavorites,
+                        dismissOnClick = isPerformerSavedInFavorites,
+                        testTag = "profile_preview_follow_button",
+                        onClick = {
+                            if (isPerformerSavedInFavorites) {
+                                onRequestUnfollowPerformer(previewPerf)
+                            } else {
+                                val performerToSave = if (previewPerf.imageUrl.isNullOrBlank() && previewFraming.imageUrl.isNotBlank()) {
+                                    previewPerf.copy(imageUrl = previewFraming.imageUrl)
+                                } else {
+                                    previewPerf
+                                }
+                                viewModel.toggleSaveActor(performerToSave)
+                            }
+                        }
+                    )
+                )
+            }
+            add(
+                com.example.ui.components.ProfilePreviewAction(
+                    label = profileLabel,
+                    icon = AppIconRole.ACTOR,
+                    dismissOnClick = true,
+                    testTag = "profile_preview_open_profile_button",
+                    onClick = {
+                        if (isCurrentSceneSexMex) {
+                            onSelectSexMexPerformer(
+                                previewPerf.copy(
+                                    name = displayPerfName,
+                                    imageUrl = previewFraming.imageUrl.ifBlank { previewPerf.imageUrl }
+                                ),
+                                displayPerfName,
+                                previewFraming.imageUrl
+                            )
+                        } else {
+                            viewModel.openHomeCatalogActor(currentScene, previewPerf)
+                        }
+                    }
+                )
+            )
+        }
+
+        com.example.ui.components.ProfilePicturePreviewModal(
+            displayName = displayPerfName,
+            image = com.example.ui.components.ProfilePreviewImage.Actor(
+                rawUrl = previewFraming.imageUrl,
+                posX = previewFraming.posX,
+                posY = previewFraming.posY,
+                zoom = previewFraming.zoom
+            ),
+            actions = previewActions,
+            onDismiss = { previewPerformerId = null }
+        )
     }
 }
 

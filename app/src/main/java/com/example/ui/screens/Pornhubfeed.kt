@@ -273,9 +273,9 @@ fun PornhubFeedScreen(
     val gridState = com.example.ui.components.rememberRestorableLazyGridState(
         scrollKey = scrollKey,
         viewModel = viewModel,
-        itemCount = scenes.size,
+        itemCount = scenes.size + 1,
         isLoading = isLoading,
-        isSearchActive = debouncedSearchQuery.isNotBlank(),
+        isSearchActive = searchQuery.trim() != debouncedSearchQuery.trim(),
         resetKey = listOf(currentSort, effectiveTimeKey, debouncedSearchQuery)
     )
 

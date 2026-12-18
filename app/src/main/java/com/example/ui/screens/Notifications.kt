@@ -303,10 +303,12 @@ fun NotificationsScreen(
         filteredNotifications.filter { it.isRead }
     }
 
+    val notificationsListItemCount = (if (unreadFiltered.isNotEmpty()) 1 else 0) +
+        (if (earlierFiltered.isNotEmpty()) 1 else 0)
     val notificationsListState = com.example.ui.components.rememberRestorableLazyListState(
         scrollKey = "notifications_list_${selectedTab.name}",
         viewModel = viewModel,
-        itemCount = filteredNotifications.size
+        itemCount = notificationsListItemCount
     )
 
     val savedNonSexMexActorIndex = remember(allActors) {

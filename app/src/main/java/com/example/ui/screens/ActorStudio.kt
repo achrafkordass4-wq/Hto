@@ -162,7 +162,7 @@ fun ActorStudioScreen(
     val actorsListState = rememberRestorableLazyListState(
         scrollKey = actorsScrollKey,
         viewModel = viewModel,
-        itemCount = javFilteredActors.size,
+        itemCount = if (javFilteredActors.isNotEmpty()) javFilteredActors.size + 1 else 0,
         isSearchActive = actorsSearchQuery.isNotBlank(),
         resetKey = "${actorSortOption.name}_$actorJavOnly"
     )
@@ -171,7 +171,7 @@ fun ActorStudioScreen(
     val studiosListState = rememberRestorableLazyListState(
         scrollKey = studiosScrollKey,
         viewModel = viewModel,
-        itemCount = sortedStudios.size,
+        itemCount = if (sortedStudios.isNotEmpty()) sortedStudios.size + 1 else 0,
         isSearchActive = studiosSearchQuery.isNotBlank(),
         resetKey = studioSortOption
     )

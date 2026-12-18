@@ -239,7 +239,7 @@ fun SexMexPerformerScreen(
     val sexMexGridState = com.example.ui.components.rememberRestorableLazyGridState(
         scrollKey = sexMexScrollKey,
         viewModel = viewModel,
-        itemCount = displayedSexMexScenes.size,
+        itemCount = displayedSexMexScenes.size + 1,
         isLoading = isSexMexLoading,
         isSearchActive = searchQuery.isNotBlank(),
         resetKey = sexMexSort

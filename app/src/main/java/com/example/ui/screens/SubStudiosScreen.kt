@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -53,6 +52,7 @@ import com.example.ui.components.awaitScreenTransitionSettled
 import com.example.ui.components.handleScreenBack
 import com.example.ui.components.isAppLightTheme
 import com.example.ui.components.rememberResolvedStudioCircleBackground
+import com.example.ui.components.rememberRestorableLazyListState
 import com.example.ui.components.rememberSceneCoverRevealState
 import com.example.ui.components.rememberSettingsColors
 import com.example.ui.theme.LocalBetaTestPrivacy
@@ -181,7 +181,14 @@ fun SubStudiosScreen(
         }
     }
 
-    val listState = rememberLazyListState()
+    val scrollKey = "sub_studios_list_${if (isJavStash) "jav" else "stash"}_${parentStudioId.orEmpty().trim()}_${cleanParentName.lowercase()}"
+    val listState = rememberRestorableLazyListState(
+        scrollKey = scrollKey,
+        viewModel = viewModel,
+        itemCount = if (filteredSubStudios.isNotEmpty()) filteredSubStudios.size + 1 else 0,
+        isLoading = isLoading && visibleSubStudios.isEmpty(),
+        isSearchActive = searchQuery.isNotBlank()
+    )
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) {
             focusManager.clearFocus()

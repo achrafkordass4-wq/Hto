@@ -198,6 +198,7 @@ fun StudioScreen(
     var showBlockConfirmDialog by remember(screenKey) { mutableStateOf(false) }
     var showEditDialog by remember(screenKey) { mutableStateOf(false) }
     var showBgGradientDialog by remember(screenKey) { mutableStateOf(false) }
+    var showLogoPreview by remember(screenKey) { mutableStateOf(false) }
 
     var resolvedStudioId by remember(screenKey) {
         val cachedId = initialCache?.resolvedStudioId.orEmpty().ifBlank { baseCache?.resolvedStudioId.orEmpty() }
@@ -1029,7 +1030,7 @@ fun StudioScreen(
                         onLogoClick = { showBlockConfirmDialog = true },
                         onLogoLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            showBgGradientDialog = true
+                            showLogoPreview = true
                         },
                         onNameLongClick = {
                             com.example.ui.components.copyProfileNameToClipboard(
@@ -1137,7 +1138,7 @@ fun StudioScreen(
                                 onLogoClick = { showBlockConfirmDialog = true },
                                 onLogoLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    showBgGradientDialog = true
+                                    showLogoPreview = true
                                 },
                                 onNameLongClick = {
                                     com.example.ui.components.copyProfileNameToClipboard(
@@ -1415,6 +1416,68 @@ fun StudioScreen(
             onSave = { selectedHex ->
                 viewModel.setStudioCircleBgColor(effectiveStudioTitle, selectedHex)
             }
+        )
+    }
+
+    if (showLogoPreview) {
+        val followLabel = androidx.compose.ui.res.stringResource(
+            if (isFavorited) R.string.profile_preview_action_following
+            else R.string.profile_preview_action_follow
+        )
+        val logoColorLabel = androidx.compose.ui.res.stringResource(R.string.profile_preview_action_logo_color)
+        val editLabel = androidx.compose.ui.res.stringResource(R.string.profile_preview_action_edit)
+        val isLight = isAppLightTheme()
+        val initials = remember(effectiveStudioTitle) {
+            effectiveStudioTitle.trim()
+                .split(" ", "-", "_")
+                .take(2)
+                .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+                .joinToString("")
+                .ifBlank { "S" }
+        }
+        val previewActions = buildList {
+            add(
+                com.example.ui.components.ProfilePreviewAction(
+                    label = followLabel,
+                    icon = AppIconRole.HEART,
+                    isActive = isFavorited,
+                    dismissOnClick = false,
+                    testTag = "studio_preview_follow_button",
+                    onClick = onToggleFavoriteStudio
+                )
+            )
+            add(
+                com.example.ui.components.ProfilePreviewAction(
+                    label = logoColorLabel,
+                    icon = AppIconRole.BRUSH_ADJUST,
+                    dismissOnClick = true,
+                    testTag = "studio_preview_color_button",
+                    onClick = { showBgGradientDialog = true }
+                )
+            )
+            if (matchedStudioEntity != null) {
+                add(
+                    com.example.ui.components.ProfilePreviewAction(
+                        label = editLabel,
+                        icon = AppIconRole.EDIT,
+                        dismissOnClick = true,
+                        testTag = "studio_preview_edit_button",
+                        onClick = { showEditDialog = true }
+                    )
+                )
+            }
+        }
+        com.example.ui.components.ProfilePicturePreviewModal(
+            displayName = effectiveStudioTitle,
+            image = com.example.ui.components.ProfilePreviewImage.StudioLogo(
+                logoUrl = effectiveLogoUrl,
+                backgroundColor = studioBgColor,
+                fallbackDrawableRes = if (isSexMexFallback) R.drawable.ic_sexmex else null,
+                fallbackInitials = initials,
+                borderColor = if (isLight) Color.Black.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.90f)
+            ),
+            actions = previewActions,
+            onDismiss = { showLogoPreview = false }
         )
     }
 }

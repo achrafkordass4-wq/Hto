@@ -3,11 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
-import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.example.ui.MainViewModel
@@ -45,6 +42,8 @@ class ScrollPositionStore(
     private fun isPinnedKey(key: String): Boolean {
         return key == "home_main_vertical" ||
             key.startsWith("home_row_") ||
+            key.startsWith("catalog_feed_") ||
+            key.startsWith("sub_studios_") ||
             key.startsWith("saved_") ||
             key.startsWith("history_") ||
             key.startsWith("bookmarks_") ||
@@ -126,17 +125,19 @@ fun rememberRestorableLazyListState(
     resetKey: Any? = null
 ): LazyListState {
     val initial = remember(scrollKey) { viewModel.getScrollPosition(scrollKey) }
-    val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = initial.first,
-        initialFirstVisibleItemScrollOffset = initial.second
-    )
+    val listState = rememberSaveable(scrollKey, saver = LazyListState.Saver) {
+        LazyListState(
+            firstVisibleItemIndex = initial.first,
+            firstVisibleItemScrollOffset = initial.second
+        )
+    }
 
     val latestItemCount by rememberUpdatedState(itemCount)
     val latestIsLoading by rememberUpdatedState(isLoading)
     val latestIsSearchActive by rememberUpdatedState(isSearchActive)
 
-    var restoredKey by remember { mutableStateOf<String?>(null) }
-    var isRestoring by remember { mutableStateOf(false) }
+    var restoredKey by remember(scrollKey) { mutableStateOf<String?>(null) }
+    var isRestoring by remember(scrollKey) { mutableStateOf(false) }
     var isPartiallyClamped by remember(scrollKey) { mutableStateOf(false) }
     var previousSearchActive by remember(scrollKey) { mutableStateOf(isSearchActive) }
     var previousResetKey by remember(scrollKey) { mutableStateOf(resetKey) }
@@ -257,7 +258,7 @@ fun rememberRestorableLazyListState(
     }
 
     // 5. Exact unquantized capture on screen/key disposal
-    DisposableEffect(scrollKey) {
+    DisposableEffect(scrollKey, listState) {
         onDispose {
             if (restoredKey == scrollKey && !isRestoring && !isPartiallyClamped &&
                 !latestIsSearchActive && !latestIsLoading && latestItemCount > 0
@@ -287,17 +288,19 @@ fun rememberRestorableLazyGridState(
     resetKey: Any? = null
 ): LazyGridState {
     val initial = remember(scrollKey) { viewModel.getScrollPosition(scrollKey) }
-    val gridState = rememberLazyGridState(
-        initialFirstVisibleItemIndex = initial.first,
-        initialFirstVisibleItemScrollOffset = initial.second
-    )
+    val gridState = rememberSaveable(scrollKey, saver = LazyGridState.Saver) {
+        LazyGridState(
+            firstVisibleItemIndex = initial.first,
+            firstVisibleItemScrollOffset = initial.second
+        )
+    }
 
     val latestItemCount by rememberUpdatedState(itemCount)
     val latestIsLoading by rememberUpdatedState(isLoading)
     val latestIsSearchActive by rememberUpdatedState(isSearchActive)
 
-    var restoredKey by remember { mutableStateOf<String?>(null) }
-    var isRestoring by remember { mutableStateOf(false) }
+    var restoredKey by remember(scrollKey) { mutableStateOf<String?>(null) }
+    var isRestoring by remember(scrollKey) { mutableStateOf(false) }
     var isPartiallyClamped by remember(scrollKey) { mutableStateOf(false) }
     var previousSearchActive by remember(scrollKey) { mutableStateOf(isSearchActive) }
     var previousResetKey by remember(scrollKey) { mutableStateOf(resetKey) }
@@ -417,7 +420,7 @@ fun rememberRestorableLazyGridState(
     }
 
     // 5. Exact unquantized capture on screen/key disposal
-    DisposableEffect(scrollKey) {
+    DisposableEffect(scrollKey, gridState) {
         onDispose {
             if (restoredKey == scrollKey && !isRestoring && !isPartiallyClamped &&
                 !latestIsSearchActive && !latestIsLoading && latestItemCount > 0
@@ -445,15 +448,17 @@ fun rememberRestorableLazyStaggeredGridState(
     isLoading: Boolean = false
 ): LazyStaggeredGridState {
     val initial = remember(scrollKey) { viewModel.getScrollPosition(scrollKey) }
-    val staggeredState = rememberLazyStaggeredGridState(
-        initialFirstVisibleItemIndex = initial.first,
-        initialFirstVisibleItemScrollOffset = initial.second
-    )
+    val staggeredState = rememberSaveable(scrollKey, saver = LazyStaggeredGridState.Saver) {
+        LazyStaggeredGridState(
+            initialFirstVisibleItemIndex = initial.first,
+            initialFirstVisibleItemOffset = initial.second
+        )
+    }
 
     val latestItemCount by rememberUpdatedState(itemCount)
     val latestIsLoading by rememberUpdatedState(isLoading)
-    var restoredKey by remember { mutableStateOf<String?>(null) }
-    var isRestoring by remember { mutableStateOf(false) }
+    var restoredKey by remember(scrollKey) { mutableStateOf<String?>(null) }
+    var isRestoring by remember(scrollKey) { mutableStateOf(false) }
 
     LaunchedEffect(scrollKey, itemCount > 0, isLoading) {
         if (restoredKey != scrollKey && !isLoading && itemCount > 0) {
@@ -489,7 +494,7 @@ fun rememberRestorableLazyStaggeredGridState(
         }
     }
 
-    DisposableEffect(scrollKey) {
+    DisposableEffect(scrollKey, staggeredState) {
         onDispose {
             if (restoredKey == scrollKey && !isRestoring && !latestIsLoading && latestItemCount > 0) {
                 viewModel.saveScrollPosition(
@@ -514,42 +519,65 @@ fun rememberRestorableScrollState(
     viewModel: MainViewModel,
     isReady: Boolean = true
 ): ScrollState {
-    val initialOffset = remember(scrollKey) { viewModel.getScrollPosition(scrollKey).first }
-    val scrollState = rememberScrollState(initial = initialOffset)
+    val initialOffset = remember(scrollKey) { viewModel.getScrollPosition(scrollKey).first.coerceAtLeast(0) }
+    val scrollState = rememberSaveable(scrollKey, saver = ScrollState.Saver) {
+        ScrollState(initial = initialOffset)
+    }
 
     val latestIsReady by rememberUpdatedState(isReady)
-    var restoredKey by remember { mutableStateOf<String?>(null) }
-    var isRestoring by remember { mutableStateOf(false) }
+    var restoredKey by remember(scrollKey) { mutableStateOf<String?>(null) }
+    var isRestoring by remember(scrollKey) { mutableStateOf(false) }
+    var isPartiallyClamped by remember(scrollKey) { mutableStateOf(false) }
+
+    LaunchedEffect(scrollState, scrollKey) {
+        snapshotFlow { scrollState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling && isPartiallyClamped) {
+                isPartiallyClamped = false
+            }
+        }
+    }
 
     LaunchedEffect(scrollKey, isReady, scrollState.maxValue) {
-        if (restoredKey != scrollKey && isReady) {
+        if (!isReady) return@LaunchedEffect
+        val savedPx = viewModel.getScrollPosition(scrollKey).first.coerceAtLeast(0)
+        val shouldRefineClamped = isPartiallyClamped &&
+            !scrollState.isScrollInProgress &&
+            scrollState.maxValue > scrollState.value &&
+            savedPx > scrollState.value
+        val needsRestore = (restoredKey != scrollKey) || shouldRefineClamped
+
+        if (needsRestore) {
             isRestoring = true
-            val savedPx = viewModel.getScrollPosition(scrollKey).first.coerceAtLeast(0)
-            if (savedPx > 0 && scrollState.maxValue > 0) {
-                runCatching { scrollState.scrollTo(savedPx.coerceAtMost(scrollState.maxValue)) }
+            if (savedPx == 0) {
+                isPartiallyClamped = false
                 restoredKey = scrollKey
-            } else if (savedPx == 0 || scrollState.maxValue > 0) {
+            } else if (scrollState.maxValue > 0) {
+                val targetPx = savedPx.coerceAtMost(scrollState.maxValue)
+                if (scrollState.value != targetPx) {
+                    runCatching { scrollState.scrollTo(targetPx) }
+                }
+                isPartiallyClamped = savedPx > scrollState.maxValue
                 restoredKey = scrollKey
             }
             isRestoring = false
         }
     }
 
-    val canSave = restoredKey == scrollKey && !isRestoring && isReady
+    val canSave = restoredKey == scrollKey && !isRestoring && !isPartiallyClamped && isReady
     LaunchedEffect(scrollState, scrollKey, canSave) {
         if (!canSave) return@LaunchedEffect
         snapshotFlow {
             if (scrollState.isScrollInProgress) (scrollState.value / 32) * 32 else scrollState.value
         }.distinctUntilChanged().collect { px ->
-            if (!isRestoring && latestIsReady) {
+            if (!isRestoring && (!isPartiallyClamped || scrollState.isScrollInProgress) && latestIsReady) {
                 viewModel.saveScrollPosition(scrollKey, px, 0)
             }
         }
     }
 
-    DisposableEffect(scrollKey) {
+    DisposableEffect(scrollKey, scrollState) {
         onDispose {
-            if (restoredKey == scrollKey && !isRestoring && latestIsReady) {
+            if (restoredKey == scrollKey && !isRestoring && !isPartiallyClamped && latestIsReady) {
                 viewModel.saveScrollPosition(scrollKey, scrollState.value, 0)
             }
         }

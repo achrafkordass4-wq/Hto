@@ -850,8 +850,7 @@ fun SavedScreen(
                     scrollKey = modeScrollKey,
                     viewModel = viewModel,
                     itemCount = modeScenes.size,
-                    isSearchActive = searchQuery.isNotBlank(),
-                    resetKey = activeSortMode
+                    isSearchActive = searchQuery.isNotBlank()
                 )
                 LaunchedEffect(modeGridState.isScrollInProgress) {
                     if (modeGridState.isScrollInProgress) {

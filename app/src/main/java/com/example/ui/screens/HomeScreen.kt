@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -372,7 +373,7 @@ fun HomeScreen(
         scrollKey = verticalScrollKey,
         viewModel = viewModel,
         itemCount = activeCatalogIds.size,
-        isLoading = activeCatalogIds.isEmpty(),
+        isLoading = !isHomeCatalogMetadataHydrated || activeCatalogIds.isEmpty(),
         isSearchActive = false
     )
 
@@ -1129,8 +1130,12 @@ private fun HomeCatalogCarouselSection(
 
         // Prevent frame-0 flash of Empty/Retry card before initial load triggers
         val effectiveIsJavStash = model.scenes.firstOrNull()?.isJavStash ?: model.isJavStash
-        var hasCompletedInitialCheck by remember(model.sectionTag) {
-            mutableStateOf(model.scenes.isNotEmpty() || model.errorMessage != null)
+        val hasSavedRowScroll = remember(model.rowScrollKey) {
+            val saved = viewModel.getScrollPosition(model.rowScrollKey)
+            saved.first > 0 || saved.second > 0
+        }
+        var hasCompletedInitialCheck by rememberSaveable(model.sectionTag) {
+            mutableStateOf(model.scenes.isNotEmpty() || model.errorMessage != null || hasSavedRowScroll)
         }
         LaunchedEffect(model.isLoading, model.scenes.size, model.errorMessage) {
             if (model.isLoading || model.scenes.isNotEmpty() || model.errorMessage != null) {

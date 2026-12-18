@@ -287,7 +287,7 @@ fun PornhubPerformerScreen(
     val gridState = com.example.ui.components.rememberRestorableLazyGridState(
         scrollKey = scrollKey,
         viewModel = viewModel,
-        itemCount = displayedScenes.size,
+        itemCount = displayedScenes.size + 1,
         isLoading = isLoading,
         isSearchActive = searchQuery.isNotBlank()
     )
